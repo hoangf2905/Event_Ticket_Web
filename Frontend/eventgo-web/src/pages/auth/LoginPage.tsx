@@ -171,9 +171,14 @@ export const LoginPage = () => {
           </div>
 
           <div>
-            <label htmlFor="login-password" className="block text-xs text-slate-400 mb-1 font-medium">
-              Mật khẩu
-            </label>
+            <div className="flex items-center justify-between mb-1">
+              <label htmlFor="login-password" className="block text-xs text-slate-400 font-medium">
+                Mật khẩu
+              </label>
+              <Link to="/forgot-password" className="text-xs text-emerald-400 hover:underline">
+                Quên mật khẩu?
+              </Link>
+            </div>
             <div className="relative">
               <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-2.5" />
               <input

@@ -26,6 +26,8 @@ import { TransactionPage } from "../pages/admin/TransactionPage";
 // Auth Pages
 import { LoginPage } from "../pages/auth/LoginPage";
 import { RegisterPage } from "../pages/auth/RegisterPage";
+import { ForgotPasswordPage } from "../pages/auth/ForgotPasswordPage";
+import { ResetPasswordPage } from "../pages/auth/ResetPasswordPage";
 import { UnauthorizedPage } from "../pages/auth/UnauthorizedPage";
 
 export const AppRoutes = () => {
@@ -50,6 +52,8 @@ export const AppRoutes = () => {
       {/* 2. AUTHENTICATION ROUTES */}
       <Route path="/login" element={<LoginPage />} />
       <Route path="/register" element={<RegisterPage />} />
+      <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+      <Route path="/reset-password" element={<ResetPasswordPage />} />
       <Route path="/unauthorized" element={<UnauthorizedPage />} />
 
       {/* 3. ORGANIZER ROUTES (Cho phép Customer, Organizer & Admin) */}
