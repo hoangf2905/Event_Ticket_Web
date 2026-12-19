@@ -1,12 +1,14 @@
 import * as z from "zod";
 
+const emailSchema = z
+  .string()
+  .trim()
+  .min(1, "Vui lòng nhập email.")
+  .email("Email không hợp lệ.")
+  .max(256, "Email không được vượt quá 256 ký tự.");
+
 export const loginSchema = z.object({
-  email: z
-    .string()
-    .trim()
-    .min(1, "Vui lòng nhập email.")
-    .email("Email không hợp lệ.")
-    .max(256, "Email không được vượt quá 256 ký tự."),
+  email: emailSchema,
   password: z
     .string()
     .min(1, "Vui lòng nhập mật khẩu.")
@@ -48,12 +50,7 @@ export const registerSchema = z
       .min(1, "Vui lòng nhập họ và tên.")
       .min(2, "Họ và tên phải có từ 2 đến 150 ký tự.")
       .max(150, "Họ và tên phải có từ 2 đến 150 ký tự."),
-    email: z
-      .string()
-      .trim()
-      .min(1, "Vui lòng nhập email.")
-      .email("Email không hợp lệ.")
-      .max(256, "Email không được vượt quá 256 ký tự."),
+    email: emailSchema,
     password: strongPasswordSchema,
     confirmPassword: z.string().min(1, "Vui lòng xác nhận mật khẩu."),
     agreeTerms: z
@@ -104,3 +101,27 @@ export const changePasswordSchema = z
   });
 
 export type ChangePasswordFormValues = z.infer<typeof changePasswordSchema>;
+
+export const forgotPasswordSchema = z.object({
+  email: emailSchema,
+});
+
+export type ForgotPasswordFormValues = z.infer<typeof forgotPasswordSchema>;
+
+export const resetPasswordSchema = z
+  .object({
+    email: emailSchema,
+    token: z
+      .string()
+      .trim()
+      .min(1, "Thiếu mã đặt lại mật khẩu.")
+      .max(4096, "Mã đặt lại mật khẩu không hợp lệ."),
+    newPassword: strongPasswordSchema,
+    confirmPassword: z.string().min(1, "Vui lòng xác nhận mật khẩu mới."),
+  })
+  .refine((data) => data.newPassword === data.confirmPassword, {
+    message: "Mật khẩu xác nhận không trùng khớp.",
+    path: ["confirmPassword"],
+  });
+
+export type ResetPasswordFormValues = z.infer<typeof resetPasswordSchema>;

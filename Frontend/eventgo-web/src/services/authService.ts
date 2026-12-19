@@ -20,6 +20,13 @@ export interface ChangePasswordPayload {
   confirmPassword: string;
 }
 
+export interface ResetPasswordPayload {
+  email: string;
+  token: string;
+  newPassword: string;
+  confirmPassword: string;
+}
+
 /** Cập nhật thông tin hồ sơ cá nhân */
 export function updateProfile(
   payload: UpdateProfilePayload,
@@ -40,5 +47,28 @@ export function changePassword(
   return api<{ message: string }>("/auth/change-password", {
     method: "POST",
     body: JSON.stringify(payload),
+  });
+}
+
+/** Gửi yêu cầu đặt lại mật khẩu qua email */
+export function forgotPassword(email: string): Promise<{ message: string }> {
+  return api<{ message: string }>("/auth/forgot-password", {
+    method: "POST",
+    body: JSON.stringify({ email: email.trim() }),
+  });
+}
+
+/** Đặt lại mật khẩu mới bằng token từ email */
+export function resetPassword(
+  payload: ResetPasswordPayload,
+): Promise<{ message: string }> {
+  return api<{ message: string }>("/auth/reset-password", {
+    method: "POST",
+    body: JSON.stringify({
+      email: payload.email.trim(),
+      token: payload.token,
+      newPassword: payload.newPassword,
+      confirmPassword: payload.confirmPassword,
+    }),
   });
 }
