@@ -79,6 +79,14 @@ public class TicketTypeRequest
     public DateTimeOffset SaleEndsAt { get; set; }
 }
 
+public class EventImageItemRequest
+{
+    public Guid FileId { get; set; }
+
+    [StringLength(500)]
+    public string? Caption { get; set; }
+}
+
 /// <summary>
 /// Thông tin sự kiện dùng cho tạo nháp và sửa.
 /// </summary>
@@ -109,6 +117,15 @@ public class EventDetailsRequest
     public DateTimeOffset StartsAt { get; set; }
 
     public DateTimeOffset EndsAt { get; set; }
+
+    public Guid? CoverImageFileId { get; set; }
+
+    /// <summary>
+    /// null: giữ nguyên danh sách ảnh chi tiết hiện có.
+    /// Có giá trị: thay toàn bộ ảnh chi tiết / sơ đồ chỗ ngồi.
+    /// </summary>
+    [MaxLength(20)]
+    public List<EventImageItemRequest>? DetailImages { get; set; }
 
     /// <summary>
     /// null: giữ nguyên loại vé hiện có (quản lý riêng qua API ticket-types).
@@ -220,6 +237,15 @@ public class TicketTypeResponse
     public DateTimeOffset SaleEndsAt { get; set; }
 }
 
+public class EventImageResponse
+{
+    public Guid Id { get; set; }
+    public Guid FileId { get; set; }
+    public string Url { get; set; } = string.Empty;
+    public string Caption { get; set; } = string.Empty;
+    public int DisplayOrder { get; set; }
+}
+
 public class EventResponse
 {
     public Guid Id { get; set; }
@@ -233,11 +259,14 @@ public class EventResponse
     public string VenueName { get; set; } = string.Empty;
     public string Address { get; set; } = string.Empty;
     public string City { get; set; } = string.Empty;
+    public Guid? CoverImageFileId { get; set; }
+    public string? CoverImageUrl { get; set; }
     public DateTimeOffset StartsAt { get; set; }
     public DateTimeOffset EndsAt { get; set; }
     public string Status { get; set; } = string.Empty;
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset? PublishedAt { get; set; }
+    public List<EventImageResponse> DetailImages { get; set; } = new();
     public List<TicketTypeResponse> TicketTypes { get; set; } = new();
 }
 

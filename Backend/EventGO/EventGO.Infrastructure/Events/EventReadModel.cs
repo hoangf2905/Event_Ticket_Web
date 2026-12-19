@@ -49,6 +49,15 @@ internal static class EventReadModel
             .GroupBy(x => x.EventId)
             .ToDictionary(x => x.Key, x => x.OrderBy(t => t.Price).ThenBy(t => t.Name).ToList());
 
+        var eventImages = (await dbContext.EventImages
+                .AsNoTracking()
+                .Where(x => eventIds.Contains(x.EventId))
+                .ToListAsync(cancellationToken))
+            .GroupBy(x => x.EventId)
+            .ToDictionary(
+                x => x.Key,
+                x => x.OrderBy(img => img.DisplayOrder).ThenBy(img => img.CreatedAt).ToList());
+
         var lastReviews = (await dbContext.EventApprovalHistories
                 .AsNoTracking()
                 // Quyết định duyệt = mọi bước đi ra từ PendingApproval
@@ -64,6 +73,7 @@ internal static class EventReadModel
             {
                 lastReviews.TryGetValue(row.Event.Id, out var review);
                 ticketTypes.TryGetValue(row.Event.Id, out var tickets);
+                eventImages.TryGetValue(row.Event.Id, out var images);
 
                 return new ManagedEventResponse
                 {
@@ -78,11 +88,16 @@ internal static class EventReadModel
                     VenueName = row.Event.VenueName,
                     Address = row.Event.Address,
                     City = row.Event.City,
+                    CoverImageFileId = row.Event.CoverImageFileId,
+                    CoverImageUrl = row.Event.CoverImageFileId is { } coverId
+                        ? $"/api/files/{coverId}"
+                        : null,
                     StartsAt = row.Event.StartsAt,
                     EndsAt = row.Event.EndsAt,
                     Status = row.Event.Status.ToString(),
                     CreatedAt = row.Event.CreatedAt,
                     PublishedAt = row.Event.PublishedAt,
+                    DetailImages = (images ?? new()).Select(MapEventImage).ToList(),
                     TicketTypes = (tickets ?? new()).Select(MapTicketType).ToList(),
                     CreatedByUserId = row.Event.CreatedByUserId,
                     CreatedByName = row.FullName,
@@ -112,12 +127,24 @@ internal static class EventReadModel
         VenueName = source.VenueName,
         Address = source.Address,
         City = source.City,
+        CoverImageFileId = source.CoverImageFileId,
+        CoverImageUrl = source.CoverImageUrl,
         StartsAt = source.StartsAt,
         EndsAt = source.EndsAt,
         Status = source.Status,
         CreatedAt = source.CreatedAt,
         PublishedAt = source.PublishedAt,
+        DetailImages = source.DetailImages,
         TicketTypes = source.TicketTypes
+    };
+
+    private static EventImageResponse MapEventImage(EventImage image) => new()
+    {
+        Id = image.Id,
+        FileId = image.StoredFileId,
+        Url = $"/api/files/{image.StoredFileId}",
+        Caption = image.Caption,
+        DisplayOrder = image.DisplayOrder
     };
 
     private static TicketTypeResponse MapTicketType(TicketType ticketType) => new()

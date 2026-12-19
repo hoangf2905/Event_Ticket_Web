@@ -10,6 +10,7 @@ import {
   AlertCircle,
 } from "lucide-react";
 import { getPublishedEventById } from "../../services/eventService";
+import { resolveMediaUrl } from "../../services/api";
 import type { EventResponse, TicketTypeResponse } from "../../types";
 import { useAuthStore } from "../../stores/useAuthStore";
 
@@ -34,6 +35,10 @@ export const EventDetailPage = () => {
   const [error, setError] = useState<string | null>(null);
   const [selectedTier, setSelectedTier] = useState<string>("");
   const [quantity, setQuantity] = useState<number>(1);
+  const [lightboxImage, setLightboxImage] = useState<{
+    url: string;
+    caption: string;
+  } | null>(null);
 
   useEffect(() => {
     if (!id) return;
@@ -99,7 +104,20 @@ export const EventDetailPage = () => {
         <div className="lg:col-span-2 space-y-6">
           {/* Banner */}
           <div className="aspect-video w-full rounded-2xl bg-gradient-to-tr from-slate-900 to-emerald-950/40 border border-slate-800 flex items-center justify-center p-8 relative overflow-hidden">
-            <div className="absolute inset-0 bg-[radial-gradient(circle_at_bottom_left,_var(--tw-gradient-stops))] from-emerald-500/20 via-transparent to-transparent" />
+            {event.coverImageUrl && (
+              <img
+                src={resolveMediaUrl(event.coverImageUrl)}
+                alt={event.title}
+                className="absolute inset-0 w-full h-full object-cover"
+              />
+            )}
+            <div
+              className={`absolute inset-0 ${
+                event.coverImageUrl
+                  ? "bg-gradient-to-t from-slate-950/90 via-slate-950/60 to-slate-950/40"
+                  : "bg-[radial-gradient(circle_at_bottom_left,_var(--tw-gradient-stops))] from-emerald-500/20 via-transparent to-transparent"
+              }`}
+            />
             <div className="text-center relative z-10">
               <span className="text-xs uppercase tracking-widest text-emerald-400 font-bold px-3 py-1 bg-emerald-500/10 rounded-full border border-emerald-500/20">
                 {event.categoryName}
@@ -107,7 +125,7 @@ export const EventDetailPage = () => {
               <h1 className="text-3xl font-extrabold text-white mt-4">
                 {event.title}
               </h1>
-              <p className="text-slate-400 text-sm mt-2">
+              <p className="text-slate-300 text-sm mt-2">
                 {event.organizationName}
               </p>
             </div>
@@ -141,11 +159,79 @@ export const EventDetailPage = () => {
           </div>
 
           {/* Description */}
-          <div className="space-y-3 bg-[#141922] p-6 rounded-xl border border-slate-800 text-sm text-slate-300 leading-relaxed">
+          <div className="space-y-4 bg-[#141922] p-6 rounded-xl border border-slate-800 text-sm text-slate-300 leading-relaxed">
             <h2 className="text-base font-bold text-white">Giới thiệu sự kiện</h2>
             <p style={{ whiteSpace: "pre-line" }}>{event.description}</p>
+
+            {event.detailImages && event.detailImages.length > 0 && (
+              <div className="pt-4 border-t border-slate-800 space-y-3">
+                <h3 className="text-sm font-bold text-white">
+                  Hình ảnh chi tiết & Bố trí chỗ ngồi
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {event.detailImages.map((img) => {
+                    const imgUrl = resolveMediaUrl(img.url);
+                    if (!imgUrl) return null;
+                    return (
+                      <button
+                        key={img.id}
+                        type="button"
+                        onClick={() =>
+                          setLightboxImage({
+                            url: imgUrl,
+                            caption: img.caption || event.title,
+                          })
+                        }
+                        className="group text-left rounded-xl overflow-hidden border border-slate-800 bg-slate-900/70 hover:border-emerald-500/50 transition-colors"
+                      >
+                        <div className="aspect-video w-full overflow-hidden bg-slate-950">
+                          <img
+                            src={imgUrl}
+                            alt={img.caption || event.title}
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                          />
+                        </div>
+                        {img.caption && (
+                          <p className="px-3 py-2 text-xs text-slate-300">
+                            {img.caption}
+                          </p>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
         </div>
+
+        {lightboxImage && (
+          <div
+            className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+            onClick={() => setLightboxImage(null)}
+          >
+            <div
+              className="max-w-4xl w-full bg-slate-950 border border-slate-800 rounded-2xl overflow-hidden"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <img
+                src={lightboxImage.url}
+                alt={lightboxImage.caption}
+                className="w-full max-h-[80vh] object-contain bg-black"
+              />
+              <div className="flex items-center justify-between px-4 py-3 border-t border-slate-800">
+                <p className="text-xs text-slate-300">{lightboxImage.caption}</p>
+                <button
+                  type="button"
+                  onClick={() => setLightboxImage(null)}
+                  className="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-white"
+                >
+                  Đóng
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Right: Ticket Selector */}
         <div className="space-y-5">

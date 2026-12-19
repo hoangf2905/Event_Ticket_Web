@@ -1,4 +1,4 @@
-﻿using System.IdentityModel.Tokens.Jwt;
+using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using EventGO.Application.Authentication;
 using EventGO.Infrastructure.Authentication;
@@ -21,10 +21,13 @@ using EventGO.Infrastructure.Payments;
 using EventGO.Infrastructure.Reservations;
 using EventGO.Application.Authorization;
 using EventGO.Application.Events;
+using EventGO.Application.Storage;
 using EventGO.Application.Tickets;
 using EventGO.Infrastructure.Authorization;
 using EventGO.Infrastructure.Events;
+using EventGO.Infrastructure.Storage;
 using EventGO.Infrastructure.Tickets;
+using Minio;
 
 namespace EventGO.Infrastructure;
 
@@ -209,7 +212,56 @@ public static class DependencyInjection
             SqlServerReservationDatabaseOperations>();
         services.AddScoped<IOrderService, OrderService>();
         services.AddScoped<IPaymentCompletionService, PaymentCompletionService>();
+        services.AddMemoryCache();
+        services
+            .AddOptions<PaymentGateOptions>()
+            .Bind(configuration.GetSection(PaymentGateOptions.SectionName));
+        services.AddSingleton<IPaymentGatewayClient>(sp =>
+        {
+            var opts = sp.GetRequiredService<IOptions<PaymentGateOptions>>();
+            var handler = new SocketsHttpHandler
+            {
+                PooledConnectionLifetime = TimeSpan.FromMinutes(2)
+            };
+            var timeoutSeconds = opts.Value.TimeoutSeconds > 0
+                ? opts.Value.TimeoutSeconds
+                : 10;
+            var httpClient = new HttpClient(handler)
+            {
+                Timeout = TimeSpan.FromSeconds(timeoutSeconds)
+            };
+            return new HttpPaymentGatewayClient(httpClient, opts);
+        });
+        services.AddScoped<IPaymentService, PaymentService>();
         services.AddSingleton(TimeProvider.System);
+
+        services
+            .AddOptions<MinioOptions>()
+            .Bind(configuration.GetSection(MinioOptions.SectionName))
+            .Validate(
+                options => !string.IsNullOrWhiteSpace(options.Endpoint),
+                "Minio:Endpoint không được để trống.")
+            .Validate(
+                options => !string.IsNullOrWhiteSpace(options.AccessKey),
+                "Minio:AccessKey không được để trống.")
+            .Validate(
+                options => !string.IsNullOrWhiteSpace(options.SecretKey),
+                "Minio:SecretKey không được để trống.")
+            .Validate(
+                options => !string.IsNullOrWhiteSpace(options.BucketName),
+                "Minio:BucketName không được để trống.");
+
+        services.AddSingleton<IMinioClient>(sp =>
+        {
+            var opts = sp.GetRequiredService<IOptions<MinioOptions>>().Value;
+            return new MinioClient()
+                .WithEndpoint(opts.NormalizedEndpoint)
+                .WithCredentials(opts.AccessKey, opts.SecretKey)
+                .WithSSL(opts.EffectiveUseSsl)
+                .Build();
+        });
+        services.AddSingleton<IObjectStorageService, MinioObjectStorageService>();
+        services.AddScoped<IFileStorageService, FileStorageService>();
 
         services.AddOptions<ReservationOptions>()
             .Bind(configuration.GetSection(ReservationOptions.SectionName));

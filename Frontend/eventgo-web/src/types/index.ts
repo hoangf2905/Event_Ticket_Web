@@ -24,6 +24,27 @@ export interface TicketTypeResponse {
   saleEndsAt: string;
 }
 
+export interface UploadedFileResponse {
+  id: string;
+  originalFileName: string;
+  contentType: string;
+  sizeBytes: number;
+  url: string;
+}
+
+export interface EventImageResponse {
+  id: string;
+  fileId: string;
+  url: string;
+  caption: string;
+  displayOrder: number;
+}
+
+export interface EventImageRequest {
+  fileId: string;
+  caption?: string;
+}
+
 export interface EventResponse {
   id: string;
   title: string;
@@ -36,11 +57,14 @@ export interface EventResponse {
   venueName: string;
   address: string;
   city: string;
+  coverImageFileId?: string | null;
+  coverImageUrl?: string | null;
   startsAt: string;
   endsAt: string;
   status: string;
   createdAt: string;
   publishedAt?: string;
+  detailImages?: EventImageResponse[];
   ticketTypes: TicketTypeResponse[];
 }
 
@@ -82,6 +106,67 @@ export interface TicketValidationResponse {
   customerEmail: string;
 }
 
+export interface ReservationResponse {
+  id: string;
+  userId: string;
+  eventId: string;
+  status: number | string;
+  expiresAt: string;
+  createdAt: string;
+  items: {
+    id: string;
+    ticketTypeId: string;
+    quantity: number;
+    unitPriceSnapshot: number;
+  }[];
+}
+
+export interface OrderResponse {
+  id: string;
+  reservationId: string;
+  eventId: string;
+  status: number | string;
+  totalAmount: number;
+  currency: string;
+  expiresAt: string;
+  items: {
+    id: string;
+    ticketTypeId: string;
+    ticketTypeName: string;
+    unitPriceSnapshot: number;
+    quantity: number;
+  }[];
+}
+
+export interface CreatePaymentResponse {
+  paymentId: string;
+  orderId: string;
+  bookingId: string;
+  buildId: string;
+  status: string;
+  qrUrl: string;
+  bankId: string;
+  accountName: string;
+  accountNumber: string;
+  amount: number;
+  currency: string;
+  expiresAt: string;
+}
+
+export interface NotifyPaidResponse {
+  message: string;
+  orderId: string;
+  bookingId: string;
+  status: string;
+}
+
+export interface PaymentStatusResponse {
+  orderId: string;
+  bookingId: string;
+  status: string;
+  paidAt?: string | null;
+}
+
 export interface SaveEventRequest {
   organizationId?: string;
   organizerName?: string;
@@ -94,6 +179,8 @@ export interface SaveEventRequest {
   city: string;
   startsAt: string;
   endsAt: string;
+  coverImageFileId?: string | null;
+  detailImages?: EventImageRequest[];
   ticketTypes: TicketTypeRequest[];
 }
 

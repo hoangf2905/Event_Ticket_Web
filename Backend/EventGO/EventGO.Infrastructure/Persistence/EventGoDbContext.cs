@@ -1,4 +1,4 @@
-﻿using EventGO.Domain.Entities;
+using EventGO.Domain.Entities;
 using EventGO.Infrastructure.Identity;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
@@ -27,6 +27,8 @@ public class EventGoDbContext
     public DbSet<StoredFile> StoredFiles => Set<StoredFile>();
 
     public DbSet<EventDocument> EventDocuments => Set<EventDocument>();
+
+    public DbSet<EventImage> EventImages => Set<EventImage>();
 
     public DbSet<EventApprovalHistory> EventApprovalHistories
         => Set<EventApprovalHistory>();

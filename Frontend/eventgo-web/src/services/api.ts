@@ -2,6 +2,16 @@ const API_BASE_URL = (
     import.meta.env.VITE_API_BASE_URL ?? "http://localhost:5248/api"
 ).replace(/\/$/, "");
 
+export const API_ORIGIN = API_BASE_URL.replace(/\/api$/i, "");
+
+export function resolveMediaUrl(url?: string | null): string | undefined {
+    if (!url || !url.trim()) return undefined;
+    if (/^(https?:|blob:|data:)/i.test(url)) {
+        return url;
+    }
+    return `${API_ORIGIN}${url.startsWith("/") ? "" : "/"}${url}`;
+}
+
 let accessToken: string | null = null;
 let refreshToken: string | null = null;
 
@@ -172,6 +182,7 @@ export async function api<T>(
             message?: string;
             title?: string;
             errors?: string[] | Record<string, string[]>;
+            error?: { code?: string };
         } | null;
 
         const errors = Array.isArray(body?.errors)
@@ -180,13 +191,27 @@ export async function api<T>(
                 ? Object.values(body.errors).flat()
                 : [];
 
+        const codeMessages: Record<string, string> = {
+            INVENTORY_INSUFFICIENT: "Số lượng vé còn lại không đủ.",
+            QUANTITY_LIMIT_EXCEEDED: "Số lượng vé vượt quá giới hạn tối đa cho mỗi đơn.",
+            TICKET_TYPE_NOT_ON_SALE: "Hạng vé này hiện không trong thời gian mở bán.",
+            EVENT_NOT_SALEABLE: "Sự kiện hiện chưa mở bán vé.",
+            RESERVATION_EXPIRED: "Phiên giữ vé đã hết hạn. Vui lòng đặt lại.",
+            RESERVATION_CONFIGURATION_MISSING: "Hệ thống chưa cấu hình thời gian giữ vé.",
+            ALREADYCREATED: "Đơn hàng cho phiên giữ vé này đã tồn tại.",
+        };
+
+        const errorCodeMessage = body?.error?.code
+            ? codeMessages[body.error.code] ?? `Lỗi hệ thống (${body.error.code}).`
+            : undefined;
+
         const fallback =
             response.status === 401
                 ? "Phiên đăng nhập không hợp lệ hoặc đã hết hạn. Hãy đăng nhập lại."
                 : `Yêu cầu thất bại (${response.status}).`;
 
         const message = [
-            body?.message ?? body?.title,
+            body?.message ?? body?.title ?? errorCodeMessage,
             ...errors,
         ].filter(Boolean).join("\n");
 

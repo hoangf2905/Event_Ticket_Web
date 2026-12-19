@@ -2,6 +2,7 @@ import { useState, useMemo, useEffect, useCallback } from "react";
 import { useNavigate, useSearchParams, useLocation } from "react-router-dom";
 import AccountPanel from "../../components/AccountPanel";
 import { getPublishedEvents, getEventCategories } from "../../services/eventService";
+import { resolveMediaUrl } from "../../services/api";
 import type { EventResponse, EventCategoryResponse } from "../../types";
 import { useAuthStore } from "../../stores/useAuthStore";
 
@@ -344,7 +345,14 @@ export const HomePage = () => {
             }
           }}
         >
-          <div className="hero-fallback-bg" />
+          {hero.event.coverImageUrl ? (
+            <img
+              src={resolveMediaUrl(hero.event.coverImageUrl)}
+              alt={hero.event.title}
+            />
+          ) : (
+            <div className="hero-fallback-bg" />
+          )}
           <div className="hero-shade" />
           <div className="hero-content shell hero-slide-anim" key={hero.event.id}>
             <div className="eyebrow">
@@ -464,6 +472,7 @@ export const HomePage = () => {
                     <article key={event.id} onClick={() => setSelectedEvent(event)}>
                       <div>
                         <RenderEventImage
+                          image={resolveMediaUrl(event.coverImageUrl)}
                           title={event.title}
                           category={event.categoryName}
                         />
@@ -492,6 +501,7 @@ export const HomePage = () => {
                         >
                           <b>0{index + 1}</b>
                           <RenderEventImage
+                            image={resolveMediaUrl(event.coverImageUrl)}
                             title={event.title}
                             category={event.categoryName}
                           />
@@ -644,6 +654,7 @@ export const HomePage = () => {
                       >
                         <div className="event-image">
                           <RenderEventImage
+                            image={resolveMediaUrl(event.coverImageUrl)}
                             title={event.title}
                             category={event.categoryName}
                           />
@@ -713,6 +724,7 @@ export const HomePage = () => {
             </button>
             <div className="modal-image-wrapper">
               <RenderEventImage
+                image={resolveMediaUrl(selectedEvent.coverImageUrl)}
                 title={selectedEvent.title}
                 category={selectedEvent.categoryName}
               />

@@ -41,6 +41,9 @@ public sealed class EventService : IEventService
             validationErrors.Add("Sự kiện phải có ít nhất một loại vé.");
         }
 
+        validationErrors.AddRange(
+            await ValidateImagesAsync(currentUserId, existingEvent: null, request, cancellationToken));
+
         if (validationErrors.Count > 0)
         {
             return new(null, EventError.Invalid, validationErrors);
@@ -87,6 +90,7 @@ public sealed class EventService : IEventService
         var evt = NewEvent(organizationId, currentUserId, request, now);
         evt.Status = EventStatus.PendingApproval;
         _dbContext.Events.Add(evt);
+        AddEventImages(evt.Id, request.DetailImages, now);
         AddTicketTypes(evt.Id, request.TicketTypes!);
         AddHistory(evt, EventStatus.Draft, currentUserId, "Gửi duyệt sự kiện mới.", now);
 
@@ -116,6 +120,8 @@ public sealed class EventService : IEventService
         }
 
         var validationErrors = Validate(request, request.TicketTypes ?? []);
+        validationErrors.AddRange(
+            await ValidateImagesAsync(currentUserId, existingEvent: null, request, cancellationToken));
         if (validationErrors.Count > 0)
         {
             return new(null, EventError.Invalid, validationErrors);
@@ -129,6 +135,7 @@ public sealed class EventService : IEventService
         var now = _timeProvider.GetUtcNow();
         var evt = NewEvent(organizationId, currentUserId, request, now);
         _dbContext.Events.Add(evt);
+        AddEventImages(evt.Id, request.DetailImages, now);
         AddTicketTypes(evt.Id, request.TicketTypes ?? []);
 
         await _dbContext.SaveChangesAsync(cancellationToken);
@@ -174,6 +181,8 @@ public sealed class EventService : IEventService
                 .ToListAsync(cancellationToken);
 
         var validationErrors = Validate(request, ticketTypesToCheck);
+        validationErrors.AddRange(
+            await ValidateImagesAsync(currentUserId, evt, request, cancellationToken));
         if (validationErrors.Count > 0)
         {
             return new(null, EventError.Invalid, validationErrors);
@@ -189,9 +198,24 @@ public sealed class EventService : IEventService
 
         try
         {
+            var now = _timeProvider.GetUtcNow();
             evt.CategoryId = request.CategoryId;
-            evt.UpdatedAt = _timeProvider.GetUtcNow();
+            evt.UpdatedAt = now;
             ApplyFields(evt, request);
+
+            if (request.DetailImages is not null)
+            {
+                var oldImages = await _dbContext.EventImages
+                    .Where(x => x.EventId == evt.Id)
+                    .ToListAsync(cancellationToken);
+                if (oldImages.Count > 0)
+                {
+                    _dbContext.EventImages.RemoveRange(oldImages);
+                    await _dbContext.SaveChangesAsync(cancellationToken);
+                }
+
+                AddEventImages(evt.Id, request.DetailImages, now);
+            }
 
             if (request.TicketTypes is not null)
             {
@@ -598,8 +622,141 @@ public sealed class EventService : IEventService
         evt.VenueName = request.VenueName.Trim();
         evt.Address = request.Address.Trim();
         evt.City = request.City.Trim();
+        evt.CoverImageFileId = request.CoverImageFileId;
         evt.StartsAt = request.StartsAt;
         evt.EndsAt = request.EndsAt;
+    }
+
+    private async Task<List<string>> ValidateImagesAsync(
+        Guid currentUserId,
+        Event? existingEvent,
+        EventDetailsRequest request,
+        CancellationToken cancellationToken)
+    {
+        var errors = new List<string>();
+        var fileIds = new HashSet<Guid>();
+
+        if (request.CoverImageFileId is { } coverId)
+        {
+            if (coverId == Guid.Empty)
+            {
+                errors.Add("Mã ảnh bìa không hợp lệ.");
+            }
+            else
+            {
+                fileIds.Add(coverId);
+            }
+        }
+
+        if (request.DetailImages is { Count: > 0 } detailImages)
+        {
+            var seenDetailIds = new HashSet<Guid>();
+            foreach (var item in detailImages)
+            {
+                if (item.FileId == Guid.Empty)
+                {
+                    errors.Add("Mã ảnh chi tiết không hợp lệ.");
+                    continue;
+                }
+
+                if (!seenDetailIds.Add(item.FileId))
+                {
+                    errors.Add("Danh sách ảnh chi tiết có ảnh bị trùng lặp.");
+                    continue;
+                }
+
+                fileIds.Add(item.FileId);
+            }
+        }
+
+        if (fileIds.Count == 0 || errors.Count > 0)
+        {
+            return errors;
+        }
+
+        var storedFiles = await _dbContext.StoredFiles
+            .AsNoTracking()
+            .Where(x => fileIds.Contains(x.Id))
+            .ToDictionaryAsync(x => x.Id, cancellationToken);
+
+        var existingAttachedIds = new HashSet<Guid>();
+        if (existingEvent is not null)
+        {
+            if (existingEvent.CoverImageFileId is { } currentCoverId)
+            {
+                existingAttachedIds.Add(currentCoverId);
+            }
+
+            var currentDetailIds = await _dbContext.EventImages
+                .AsNoTracking()
+                .Where(x => x.EventId == existingEvent.Id)
+                .Select(x => x.StoredFileId)
+                .ToListAsync(cancellationToken);
+            foreach (var id in currentDetailIds)
+            {
+                existingAttachedIds.Add(id);
+            }
+        }
+
+        var documentFileIds = (await _dbContext.EventDocuments
+                .AsNoTracking()
+                .Where(x => fileIds.Contains(x.StoredFileId))
+                .Select(x => x.StoredFileId)
+                .ToListAsync(cancellationToken))
+            .ToHashSet();
+
+        foreach (var fileId in fileIds)
+        {
+            if (!storedFiles.TryGetValue(fileId, out var file))
+            {
+                errors.Add("Không tìm thấy tệp ảnh đã tải lên.");
+                break;
+            }
+
+            if (!file.ContentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
+            {
+                errors.Add($"Tệp \"{file.OriginalFileName}\" không phải là ảnh hợp lệ.");
+                break;
+            }
+
+            if (documentFileIds.Contains(fileId))
+            {
+                errors.Add("Không thể sử dụng tài liệu pháp lý làm ảnh sự kiện.");
+                break;
+            }
+
+            if (file.UploadedByUserId != currentUserId && !existingAttachedIds.Contains(fileId))
+            {
+                errors.Add("Bạn không có quyền sử dụng tệp ảnh này.");
+                break;
+            }
+        }
+
+        return errors;
+    }
+
+    private void AddEventImages(
+        Guid eventId,
+        IEnumerable<EventImageItemRequest>? images,
+        DateTimeOffset now)
+    {
+        if (images is null)
+        {
+            return;
+        }
+
+        var order = 0;
+        foreach (var item in images)
+        {
+            _dbContext.EventImages.Add(new EventImage
+            {
+                EventId = eventId,
+                StoredFileId = item.FileId,
+                DisplayOrder = order++,
+                Caption = item.Caption?.Trim() ?? string.Empty,
+                CreatedAt = now
+            });
+        }
     }
 
     private void AddHistory(

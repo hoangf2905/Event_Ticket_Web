@@ -427,8 +427,8 @@ public sealed class EventLifecycleApiTests : IAsyncLifetime
     private static readonly string[] PublicEventKeys =
     [
         "id", "title", "slug", "description", "categoryId", "categoryName", "organizationId",
-        "organizationName", "venueName", "address", "city", "startsAt", "endsAt", "status",
-        "createdAt", "publishedAt", "ticketTypes"
+        "organizationName", "venueName", "address", "city", "coverImageFileId", "coverImageUrl",
+        "startsAt", "endsAt", "status", "createdAt", "publishedAt", "detailImages", "ticketTypes"
     ];
 
     private sealed record TestOrganization(

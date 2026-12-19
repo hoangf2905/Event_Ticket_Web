@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Calendar,
@@ -15,9 +15,37 @@ import {
   Loader2,
   Globe,
   FileText,
+  ImagePlus,
+  X,
+  ChevronLeft,
+  ChevronRight,
+  Images,
 } from "lucide-react";
 import { getEventCategories, createEvent } from "../../services/eventService";
-import type { EventCategoryResponse, TicketTypeRequest } from "../../types";
+import {
+  uploadEventImage,
+  uploadEventImagesBatch,
+  validateImageFile,
+  MAX_DETAIL_IMAGES,
+} from "../../services/fileService";
+import type {
+  EventCategoryResponse,
+  EventImageRequest,
+  TicketTypeRequest,
+} from "../../types";
+
+interface LocalImageItem {
+  id: string;
+  file: File;
+  previewUrl: string;
+  caption: string;
+}
+
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
 
 interface TicketTierForm {
   name: string;
@@ -49,6 +77,18 @@ export const CreateEventPage = () => {
   const [endsAt, setEndsAt] = useState("");
   const [description, setDescription] = useState("");
 
+  // Event images state (Cover: max 1 image, Details: multiple images)
+  const [coverImage, setCoverImage] = useState<{
+    file: File;
+    previewUrl: string;
+  } | null>(null);
+  const [coverDragOver, setCoverDragOver] = useState(false);
+  const [detailImages, setDetailImages] = useState<LocalImageItem[]>([]);
+  const [detailDragOver, setDetailDragOver] = useState(false);
+  const coverInputRef = useRef<HTMLInputElement | null>(null);
+  const detailInputRef = useRef<HTMLInputElement | null>(null);
+  const previewUrlsRef = useRef<string[]>([]);
+
   // Ticket tiers state
   const [ticketTypes, setTicketTypes] = useState<TicketTierForm[]>([
     {
@@ -63,8 +103,25 @@ export const CreateEventPage = () => {
 
   // Submission states
   const [submitting, setSubmitting] = useState(false);
+  const [submitStage, setSubmitStage] = useState("Đang gửi sự kiện lên hệ thống...");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isSuccess, setIsSuccess] = useState(false);
+
+  useEffect(() => {
+    const urls = [
+      ...(coverImage ? [coverImage.previewUrl] : []),
+      ...detailImages.map((img) => img.previewUrl),
+    ];
+    previewUrlsRef.current = urls;
+  }, [coverImage, detailImages]);
+
+  useEffect(() => {
+    return () => {
+      for (const url of previewUrlsRef.current) {
+        URL.revokeObjectURL(url);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     getEventCategories()
@@ -127,6 +184,113 @@ export const CreateEventPage = () => {
     );
   };
 
+  const handleSelectCoverFiles = (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    if (files.length > 1) {
+      setErrorMsg("Ảnh bìa sự kiện chỉ được phép đăng tối đa 1 ảnh.");
+      return;
+    }
+
+    const file = files[0];
+    const validationError = validateImageFile(file);
+    if (validationError) {
+      setErrorMsg(validationError);
+      return;
+    }
+
+    setErrorMsg(null);
+    if (coverImage) {
+      URL.revokeObjectURL(coverImage.previewUrl);
+    }
+    setCoverImage({
+      file,
+      previewUrl: URL.createObjectURL(file),
+    });
+  };
+
+  const handleRemoveCoverImage = () => {
+    if (coverImage) {
+      URL.revokeObjectURL(coverImage.previewUrl);
+    }
+    setCoverImage(null);
+    if (coverInputRef.current) {
+      coverInputRef.current.value = "";
+    }
+  };
+
+  const handleAddDetailFiles = (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+
+    const remaining = MAX_DETAIL_IMAGES - detailImages.length;
+    if (remaining <= 0) {
+      setErrorMsg(`Chỉ được đăng tối đa ${MAX_DETAIL_IMAGES} ảnh chi tiết sự kiện.`);
+      return;
+    }
+
+    const incoming = Array.from(files);
+    const errors: string[] = [];
+    const accepted: LocalImageItem[] = [];
+
+    for (const file of incoming.slice(0, remaining)) {
+      const validationError = validateImageFile(file);
+      if (validationError) {
+        errors.push(validationError);
+        continue;
+      }
+      accepted.push({
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
+        file,
+        previewUrl: URL.createObjectURL(file),
+        caption: "",
+      });
+    }
+
+    if (incoming.length > remaining) {
+      errors.push(`Đã đạt giới hạn ${MAX_DETAIL_IMAGES} ảnh chi tiết; các ảnh dư đã được bỏ qua.`);
+    }
+
+    if (errors.length > 0) {
+      setErrorMsg(errors[0]);
+    } else {
+      setErrorMsg(null);
+    }
+
+    if (accepted.length > 0) {
+      setDetailImages((prev) => [...prev, ...accepted]);
+    }
+
+    if (detailInputRef.current) {
+      detailInputRef.current.value = "";
+    }
+  };
+
+  const handleRemoveDetailImage = (id: string) => {
+    setDetailImages((prev) => {
+      const target = prev.find((item) => item.id === id);
+      if (target) {
+        URL.revokeObjectURL(target.previewUrl);
+      }
+      return prev.filter((item) => item.id !== id);
+    });
+  };
+
+  const handleUpdateDetailCaption = (id: string, caption: string) => {
+    setDetailImages((prev) =>
+      prev.map((item) => (item.id === id ? { ...item, caption } : item))
+    );
+  };
+
+  const handleMoveDetailImage = (index: number, direction: -1 | 1) => {
+    const targetIndex = index + direction;
+    if (targetIndex < 0 || targetIndex >= detailImages.length) return;
+    setDetailImages((prev) => {
+      const next = [...prev];
+      const [moved] = next.splice(index, 1);
+      next.splice(targetIndex, 0, moved);
+      return next;
+    });
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
@@ -184,6 +348,31 @@ export const CreateEventPage = () => {
     setSubmitting(true);
 
     try {
+      let coverImageFileId: string | undefined;
+      let payloadDetailImages: EventImageRequest[] | undefined;
+
+      if (coverImage || detailImages.length > 0) {
+        setSubmitStage("Đang tải ảnh lên MinIO...");
+      }
+
+      if (coverImage) {
+        const uploadedCover = await uploadEventImage(coverImage.file, "covers");
+        coverImageFileId = uploadedCover.id;
+      }
+
+      if (detailImages.length > 0) {
+        const uploadedDetails = await uploadEventImagesBatch(
+          detailImages.map((item) => item.file),
+          "details"
+        );
+        payloadDetailImages = uploadedDetails.map((uploaded, index) => ({
+          fileId: uploaded.id,
+          caption: detailImages[index]?.caption.trim() || undefined,
+        }));
+      }
+
+      setSubmitStage("Đang gửi sự kiện lên hệ thống...");
+
       const payloadTicketTypes: TicketTypeRequest[] = ticketTypes.map((tier) => ({
         name: tier.name.trim(),
         price: Number(tier.price),
@@ -208,6 +397,8 @@ export const CreateEventPage = () => {
         endsAt: new Date(endsAt).toISOString(),
         organizerName: organizerName.trim(),
         organizerInfo: organizerInfo.trim() || organizerName.trim(),
+        coverImageFileId,
+        detailImages: payloadDetailImages,
         ticketTypes: payloadTicketTypes,
       });
 
@@ -256,6 +447,9 @@ export const CreateEventPage = () => {
               setEndsAt("");
               setVenueName("");
               setAddress("");
+              handleRemoveCoverImage();
+              detailImages.forEach((img) => URL.revokeObjectURL(img.previewUrl));
+              setDetailImages([]);
             }}
             className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-slate-900 border border-slate-700 hover:bg-slate-800 text-white font-semibold text-sm transition-colors"
           >
@@ -379,6 +573,104 @@ export const CreateEventPage = () => {
                 onChange={(e) => setOrganizerInfo(e.target.value)}
                 className="w-full bg-slate-900/90 border border-slate-700 rounded-xl p-3 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
               />
+            </div>
+
+            {/* Ảnh bìa sự kiện (Chỉ 1 ảnh) */}
+            <div>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="block text-xs font-medium text-slate-300">
+                  Ảnh bìa sự kiện (Chỉ đăng tối đa 1 ảnh)
+                </label>
+                <span className="text-[11px] text-slate-500">
+                  JPG, PNG, WEBP, GIF · Tối đa 10MB
+                </span>
+              </div>
+
+              <input
+                ref={coverInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/gif"
+                onChange={(e) => handleSelectCoverFiles(e.target.files)}
+                className="hidden"
+              />
+
+              {coverImage ? (
+                <div className="relative rounded-xl overflow-hidden border border-slate-700 bg-slate-900/80">
+                  <div className="aspect-[16/7] w-full bg-slate-950 flex items-center justify-center overflow-hidden">
+                    <img
+                      src={coverImage.previewUrl}
+                      alt="Ảnh bìa sự kiện"
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-slate-900/95 border-t border-slate-800">
+                    <div className="min-w-0">
+                      <p className="text-xs font-medium text-white truncate">
+                        {coverImage.file.name}
+                      </p>
+                      <p className="text-[11px] text-slate-400">
+                        {formatFileSize(coverImage.file.size)} · Sẵn sàng lưu lên MinIO
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => coverInputRef.current?.click()}
+                        className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 transition-colors"
+                      >
+                        Đổi ảnh khác
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleRemoveCoverImage}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-xs font-medium text-red-400 border border-red-500/20 transition-colors"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Xóa</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => coverInputRef.current?.click()}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      coverInputRef.current?.click();
+                    }
+                  }}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setCoverDragOver(true);
+                  }}
+                  onDragLeave={() => setCoverDragOver(false)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setCoverDragOver(false);
+                    handleSelectCoverFiles(e.dataTransfer.files);
+                  }}
+                  className={`flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed px-4 py-8 cursor-pointer transition-colors ${
+                    coverDragOver
+                      ? "border-emerald-400 bg-emerald-500/10"
+                      : "border-slate-700 bg-slate-900/60 hover:border-emerald-500/60 hover:bg-slate-900/90"
+                  }`}
+                >
+                  <div className="w-11 h-11 rounded-full bg-emerald-500/10 text-emerald-400 flex items-center justify-center">
+                    <ImagePlus className="w-5 h-5" />
+                  </div>
+                  <div className="text-center">
+                    <p className="text-xs font-semibold text-slate-200">
+                      Nhấn để chọn hoặc kéo thả ảnh bìa vào đây
+                    </p>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      Khuyên dùng tỉ lệ ngang 16:9 (VD: 1280×720) · Chỉ chọn 1 ảnh
+                    </p>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -536,6 +828,139 @@ export const CreateEventPage = () => {
               required
               className="w-full bg-slate-900/90 border border-slate-700 rounded-xl p-4 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 leading-relaxed"
             />
+          </div>
+
+          {/* Ảnh chi tiết sự kiện & bố trí chỗ ngồi (Nhiều ảnh) */}
+          <div className="pt-2 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <label className="block text-xs font-medium text-slate-300">
+                  Hình ảnh chi tiết sự kiện, bố trí chỗ ngồi (Đăng nhiều ảnh)
+                </label>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Tải lên ảnh sân khấu, sơ đồ chỗ ngồi, lịch trình hoặc không gian sự kiện · Tối đa {MAX_DETAIL_IMAGES} ảnh
+                </p>
+              </div>
+              <span className="text-xs font-semibold text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-1 rounded-full">
+                {detailImages.length}/{MAX_DETAIL_IMAGES} ảnh
+              </span>
+            </div>
+
+            <input
+              ref={detailInputRef}
+              type="file"
+              multiple
+              accept="image/jpeg,image/png,image/webp,image/gif"
+              onChange={(e) => handleAddDetailFiles(e.target.files)}
+              className="hidden"
+            />
+
+            <div
+              role="button"
+              tabIndex={0}
+              onClick={() => detailInputRef.current?.click()}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  detailInputRef.current?.click();
+                }
+              }}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDetailDragOver(true);
+              }}
+              onDragLeave={() => setDetailDragOver(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDetailDragOver(false);
+                handleAddDetailFiles(e.dataTransfer.files);
+              }}
+              className={`flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed px-4 py-6 cursor-pointer transition-colors ${
+                detailDragOver
+                  ? "border-emerald-400 bg-emerald-500/10"
+                  : "border-slate-700 bg-slate-900/60 hover:border-emerald-500/60 hover:bg-slate-900/90"
+              }`}
+            >
+              <div className="w-10 h-10 rounded-full bg-emerald-500/10 text-emerald-400 flex items-center justify-center">
+                <Images className="w-5 h-5" />
+              </div>
+              <div className="text-center">
+                <p className="text-xs font-semibold text-slate-200">
+                  Nhấn để chọn nhiều ảnh hoặc kéo thả vào đây
+                </p>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Hỗ trợ JPG, PNG, WEBP, GIF · Tối đa 10MB / ảnh · Lưu trữ trên MinIO
+                </p>
+              </div>
+            </div>
+
+            {detailImages.length > 0 && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
+                {detailImages.map((item, idx) => (
+                  <div
+                    key={item.id}
+                    className="rounded-xl border border-slate-800 bg-slate-900/80 overflow-hidden flex flex-col"
+                  >
+                    <div className="relative aspect-video bg-slate-950 overflow-hidden">
+                      <img
+                        src={item.previewUrl}
+                        alt={item.caption || item.file.name}
+                        className="w-full h-full object-cover"
+                      />
+                      <span className="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-black/70 text-[11px] font-bold text-emerald-400">
+                        #{idx + 1}
+                      </span>
+                      <div className="absolute top-2 right-2 flex items-center gap-1">
+                        {idx > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => handleMoveDetailImage(idx, -1)}
+                            className="p-1.5 rounded-lg bg-black/70 hover:bg-slate-800 text-white transition-colors"
+                            title="Di chuyển lên trước"
+                          >
+                            <ChevronLeft className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        {idx < detailImages.length - 1 && (
+                          <button
+                            type="button"
+                            onClick={() => handleMoveDetailImage(idx, 1)}
+                            className="p-1.5 rounded-lg bg-black/70 hover:bg-slate-800 text-white transition-colors"
+                            title="Di chuyển ra sau"
+                          >
+                            <ChevronRight className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveDetailImage(item.id)}
+                          className="p-1.5 rounded-lg bg-black/70 hover:bg-red-500 text-white transition-colors"
+                          title="Xóa ảnh này"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                    <div className="p-3 space-y-2">
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
+                        <span className="truncate">{item.file.name}</span>
+                        <span className="shrink-0">{formatFileSize(item.file.size)}</span>
+                      </div>
+                      <input
+                        type="text"
+                        placeholder="Chú thích ảnh (VD: Sơ đồ chỗ ngồi, Khu vực VIP...)"
+                        value={item.caption}
+                        maxLength={500}
+                        onChange={(e) =>
+                          handleUpdateDetailCaption(item.id, e.target.value)
+                        }
+                        className="w-full bg-slate-950/80 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
 
@@ -713,7 +1138,7 @@ export const CreateEventPage = () => {
             {submitting ? (
               <>
                 <Loader2 className="w-4 h-4 animate-spin" />
-                <span>Đang gửi sự kiện lên hệ thống...</span>
+                <span>{submitStage}</span>
               </>
             ) : (
               <>
