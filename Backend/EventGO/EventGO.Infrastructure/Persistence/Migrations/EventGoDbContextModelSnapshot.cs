@@ -795,6 +795,33 @@ namespace EventGO.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("EventGO.Domain.Entities.SavedEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("EventId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("SavedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EventId");
+
+                    b.HasIndex("UserId", "EventId")
+                        .IsUnique();
+
+                    b.HasIndex("UserId", "SavedAt");
+
+                    b.ToTable("SavedEvents", (string)null);
+                });
+
             modelBuilder.Entity("EventGO.Domain.Entities.StoredFile", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1391,6 +1418,21 @@ namespace EventGO.Infrastructure.Persistence.Migrations
                     b.HasOne("EventGO.Domain.Entities.TicketType", null)
                         .WithMany()
                         .HasForeignKey("TicketTypeId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("EventGO.Domain.Entities.SavedEvent", b =>
+                {
+                    b.HasOne("EventGO.Domain.Entities.Event", null)
+                        .WithMany()
+                        .HasForeignKey("EventId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("EventGO.Infrastructure.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
                 });

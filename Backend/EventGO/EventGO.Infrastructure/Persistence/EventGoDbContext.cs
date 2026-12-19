@@ -24,6 +24,8 @@ public class EventGoDbContext
 
     public DbSet<Event> Events => Set<Event>();
 
+    public DbSet<SavedEvent> SavedEvents => Set<SavedEvent>();
+
     public DbSet<StoredFile> StoredFiles => Set<StoredFile>();
 
     public DbSet<EventDocument> EventDocuments => Set<EventDocument>();

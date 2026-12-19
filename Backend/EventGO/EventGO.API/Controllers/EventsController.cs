@@ -17,11 +17,16 @@ public sealed class EventsController : ControllerBase
 
     private readonly IEventService _eventService;
     private readonly IEventQueryService _queryService;
+    private readonly ISavedEventService _savedEventService;
 
-    public EventsController(IEventService eventService, IEventQueryService queryService)
+    public EventsController(
+        IEventService eventService,
+        IEventQueryService queryService,
+        ISavedEventService savedEventService)
     {
         _eventService = eventService;
         _queryService = queryService;
+        _savedEventService = savedEventService;
     }
 
     /// <summary>
@@ -53,6 +58,61 @@ public sealed class EventsController : ControllerBase
         }
 
         return Ok(await _queryService.GetManagedAsync(userId, cancellationToken));
+    }
+
+    /// <summary>Danh sách sự kiện yêu thích (đã lưu) của người dùng hiện tại.</summary>
+    [HttpGet("me/saved")]
+    [ProducesResponseType(typeof(List<SavedEventResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> GetMySaved(CancellationToken cancellationToken)
+    {
+        if (User.GetUserId() is not { } userId)
+        {
+            return Unauthorized();
+        }
+
+        return Ok(await _savedEventService.GetSavedByUserAsync(userId, cancellationToken));
+    }
+
+    /// <summary>Lưu sự kiện công khai vào danh sách yêu thích (idempotent).</summary>
+    [HttpPost("{eventId:guid}/save")]
+    [ProducesResponseType(typeof(SavedEventStatusResponse), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(SavedEventStatusResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> Save(Guid eventId, CancellationToken cancellationToken)
+    {
+        if (User.GetUserId() is not { } userId)
+        {
+            return Unauthorized();
+        }
+
+        var result = await _savedEventService.SaveAsync(eventId, userId, cancellationToken);
+        if (result.Error != EventError.None)
+        {
+            return result.Error == EventError.NotFound
+                ? NotFound(new MessageResponse("Không tìm thấy sự kiện."))
+                : StatusCode(StatusCodes.Status500InternalServerError, new MessageResponse("Không thể xử lý yêu cầu."));
+        }
+
+        return result.Created
+            ? StatusCode(StatusCodes.Status201Created, result.Data)
+            : Ok(result.Data);
+    }
+
+    /// <summary>Bỏ lưu sự kiện khỏi danh sách yêu thích (idempotent).</summary>
+    [HttpDelete("{eventId:guid}/save")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> Unsave(Guid eventId, CancellationToken cancellationToken)
+    {
+        if (User.GetUserId() is not { } userId)
+        {
+            return Unauthorized();
+        }
+
+        await _savedEventService.UnsaveAsync(eventId, userId, cancellationToken);
+        return NoContent();
     }
 
     /// <summary>
