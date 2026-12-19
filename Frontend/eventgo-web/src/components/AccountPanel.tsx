@@ -1,7 +1,9 @@
 import { useState, useEffect } from "react";
-import type { FormEvent } from "react";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
 import { api, ApiError, setAccessToken, setRefreshToken } from "../services/api";
 import { useAuthStore } from "../stores/useAuthStore";
+import { loginSchema, type LoginFormValues } from "../schemas/authSchemas";
 
 type UserResponse = {
   id: string;
@@ -43,18 +45,39 @@ export default function AccountPanel({
   const [user, setUser] = useState<UserResponse | null>(null);
   const [organizations, setOrganizations] = useState<OrganizationResponse[]>([]);
   const [organizationsLoaded, setOrganizationsLoaded] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [actionBusy, setActionBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const [emailInput, setEmailInput] = useState(initialEmail);
+
+  const {
+    register,
+    handleSubmit,
+    setValue,
+    reset,
+    formState: { errors, isSubmitting },
+  } = useForm<LoginFormValues>({
+    resolver: zodResolver(loginSchema),
+    mode: "onTouched",
+    defaultValues: {
+      email: initialEmail,
+      password: "",
+    },
+  });
+
+  const busy = isSubmitting || actionBusy;
 
   useEffect(() => {
     if (initialEmail) {
-      setEmailInput(initialEmail);
+      setValue("email", initialEmail);
     }
-  }, [initialEmail]);
+  }, [initialEmail, setValue]);
 
   useEffect(() => {
+    if (!open) {
+      setError("");
+      setMessage("");
+      return;
+    }
     const storeUser = useAuthStore.getState().user;
     if (storeUser && !user) {
       setUser({
@@ -91,10 +114,10 @@ export default function AccountPanel({
   function handleSocialLogin(provider: string) {
     setError("");
     setMessage(`Đang đăng nhập bằng ${provider}...`);
-    setBusy(true);
+    setActionBusy(true);
 
     setTimeout(() => {
-      setBusy(false);
+      setActionBusy(false);
       setMessage("");
       const mockUser: UserResponse = {
         id: "social-123",
@@ -108,14 +131,10 @@ export default function AccountPanel({
     }, 1000);
   }
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function onSubmit(values: LoginFormValues) {
+    const email = values.email.trim();
+    const password = values.password;
 
-    const form = new FormData(event.currentTarget);
-    const email = String(form.get("email") ?? "").trim();
-    const password = String(form.get("password") ?? "");
-
-    setBusy(true);
     setMessage("");
     setError("");
 
@@ -156,18 +175,17 @@ export default function AccountPanel({
 
       setUser(currentUser);
       onUserChange(currentUser.fullName);
+      reset({ email: currentUser.email, password: "" });
       setMessage("");
       onClose();
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (caught) {
       reportError(caught);
-    } finally {
-      setBusy(false);
     }
   }
 
   async function loadOrganizations() {
-    setBusy(true);
+    setActionBusy(true);
     setError("");
     setMessage("");
 
@@ -181,7 +199,7 @@ export default function AccountPanel({
     } catch (caught) {
       reportError(caught);
     } finally {
-      setBusy(false);
+      setActionBusy(false);
     }
   }
 
@@ -313,33 +331,42 @@ export default function AccountPanel({
               <span>hoặc dùng Email</span>
             </div>
 
-            <form onSubmit={handleSubmit}>
+            <form onSubmit={handleSubmit(onSubmit)} noValidate>
               <label>
                 Email
                 <input
-                  name="email"
                   type="email"
-                  required
                   autoComplete="email"
                   disabled={busy}
-                  value={emailInput}
-                  onChange={(e) => setEmailInput(e.target.value)}
+                  aria-invalid={Boolean(errors.email)}
+                  className={errors.email ? "input-error" : undefined}
+                  {...register("email")}
                 />
               </label>
+              {errors.email && (
+                <p role="alert" className="form-field-error">
+                  {errors.email.message}
+                </p>
+              )}
 
               <label>
                 Mật khẩu
                 <input
-                  name="password"
                   type="password"
-                  required
-                  minLength={8}
                   autoComplete="current-password"
                   disabled={busy}
+                  aria-invalid={Boolean(errors.password)}
+                  className={errors.password ? "input-error" : undefined}
+                  {...register("password")}
                 />
               </label>
+              {errors.password && (
+                <p role="alert" className="form-field-error">
+                  {errors.password.message}
+                </p>
+              )}
 
-              <button className="button primary" disabled={busy}>
+              <button type="submit" className="button primary" disabled={busy}>
                 {busy ? "Đang xử lý..." : "Đăng nhập"}
               </button>
             </form>

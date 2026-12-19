@@ -7,7 +7,9 @@ export const RegisterPage = () => {
   return (
     <ExistingRegisterPage
       onNavigateHome={() => navigate("/")}
-      onNavigateLogin={() => navigate("/login")}
+      onNavigateLogin={(email) =>
+        navigate("/login", email ? { state: { email } } : undefined)
+      }
     />
   );
 };

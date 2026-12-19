@@ -1,8 +1,11 @@
 import { useState } from "react";
 import { useNavigate, useLocation, Link } from "react-router-dom";
-import { Lock, Mail, ArrowRight, Loader2, AlertCircle } from "lucide-react";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { Lock, Mail, ArrowRight, Loader2, AlertCircle, Eye, EyeOff } from "lucide-react";
 import { useAuthStore } from "../../stores/useAuthStore";
 import { api, ApiError, setAccessToken, setRefreshToken } from "../../services/api";
+import { loginSchema, type LoginFormValues } from "../../schemas/authSchemas";
 import { UserRole } from "../../types";
 
 type BackendAuthResponse = {
@@ -29,22 +32,39 @@ type OrganizationResponse = {
 export const LoginPage = () => {
   const navigate = useNavigate();
   const location = useLocation();
-  const from = (location.state as { from?: { pathname: string } })?.from?.pathname;
+  const locationState = location.state as {
+    from?: { pathname: string };
+    email?: string;
+  } | null;
+  const from = locationState?.from?.pathname;
+  const initialEmail = locationState?.email ?? "";
   const { login } = useAuthStore();
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const {
+    register,
+    handleSubmit,
+    formState: { errors, isSubmitting },
+  } = useForm<LoginFormValues>({
+    resolver: zodResolver(loginSchema),
+    mode: "onTouched",
+    defaultValues: {
+      email: initialEmail,
+      password: "",
+    },
+  });
+
+  const onSubmit = async (values: LoginFormValues) => {
     setError(null);
-    setLoading(true);
 
     try {
       const auth = await api<BackendAuthResponse>("/auth/login", {
         method: "POST",
-        body: JSON.stringify({ email: email.trim(), password }),
+        body: JSON.stringify({
+          email: values.email.trim(),
+          password: values.password,
+        }),
       });
 
       setAccessToken(auth.accessToken);
@@ -100,8 +120,6 @@ export const LoginPage = () => {
       } else {
         setError("Đăng nhập thất bại. Vui lòng kiểm tra lại email và mật khẩu.");
       }
-    } finally {
-      setLoading(false);
     }
   };
 
@@ -117,13 +135,13 @@ export const LoginPage = () => {
         </div>
 
         {error && (
-          <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 text-xs flex items-start gap-2.5">
+          <div role="alert" className="p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 text-xs flex items-start gap-2.5">
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
             <span className="leading-relaxed">{error}</span>
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-4">
           <div>
             <label htmlFor="login-email" className="block text-xs text-slate-400 mb-1 font-medium">
               Email
@@ -133,13 +151,23 @@ export const LoginPage = () => {
               <input
                 id="login-email"
                 type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                autoComplete="email"
+                disabled={isSubmitting}
+                aria-invalid={Boolean(errors.email)}
                 placeholder="name@example.com"
-                required
-                className="w-full bg-slate-900 border border-slate-700 rounded-xl pl-9 pr-3.5 py-2 text-xs text-white focus:outline-none focus:border-emerald-500 transition-colors"
+                {...register("email")}
+                className={`w-full bg-slate-900 border rounded-xl pl-9 pr-3.5 py-2 text-xs text-white focus:outline-none transition-colors ${
+                  errors.email
+                    ? "border-red-500 focus:border-red-500"
+                    : "border-slate-700 focus:border-emerald-500"
+                }`}
               />
             </div>
+            {errors.email && (
+              <p role="alert" className="mt-1.5 text-xs text-red-400">
+                {errors.email.message}
+              </p>
+            )}
           </div>
 
           <div>
@@ -150,22 +178,41 @@ export const LoginPage = () => {
               <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-2.5" />
               <input
                 id="login-password"
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
+                type={showPassword ? "text" : "password"}
+                autoComplete="current-password"
+                disabled={isSubmitting}
+                aria-invalid={Boolean(errors.password)}
                 placeholder="Nhập mật khẩu..."
-                required
-                className="w-full bg-slate-900 border border-slate-700 rounded-xl pl-9 pr-3.5 py-2 text-xs text-white focus:outline-none focus:border-emerald-500 transition-colors"
+                {...register("password")}
+                className={`w-full bg-slate-900 border rounded-xl pl-9 pr-9 py-2 text-xs text-white focus:outline-none transition-colors ${
+                  errors.password
+                    ? "border-red-500 focus:border-red-500"
+                    : "border-slate-700 focus:border-emerald-500"
+                }`}
               />
+              <button
+                type="button"
+                tabIndex={-1}
+                onClick={() => setShowPassword((prev) => !prev)}
+                aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+                className="absolute right-2.5 top-2 text-slate-400 hover:text-slate-200 transition-colors"
+              >
+                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
             </div>
+            {errors.password && (
+              <p role="alert" className="mt-1.5 text-xs text-red-400">
+                {errors.password.message}
+              </p>
+            )}
           </div>
 
           <button
             type="submit"
-            disabled={loading}
+            disabled={isSubmitting}
             className="w-full py-3 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-slate-950 font-bold text-xs rounded-xl flex items-center justify-center gap-2 transition-all shadow-lg shadow-emerald-500/20"
           >
-            {loading ? (
+            {isSubmitting ? (
               <>
                 <Loader2 className="w-4 h-4 animate-spin" />
                 <span>Đang xác thực...</span>

@@ -1,6 +1,12 @@
 import { useState } from "react";
-import type { FormEvent } from "react";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
 import { api, ApiError } from "../services/api";
+import {
+  getPasswordChecks,
+  registerSchema,
+  type RegisterFormValues,
+} from "../schemas/authSchemas";
 
 type RegisterPageProps = {
   onNavigateHome: () => void;
@@ -11,73 +17,67 @@ export default function RegisterPage({
   onNavigateHome,
   onNavigateLogin,
 }: RegisterPageProps) {
-  const [fullName, setFullName] = useState("");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
-  const [agreeTerms, setAgreeTerms] = useState(true);
-
-  const [busy, setBusy] = useState(false);
+  const [socialBusy, setSocialBusy] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState(false);
   const [socialMessage, setSocialMessage] = useState("");
 
-  // Checks for password criteria
-  const hasMinLength = password.length >= 8;
-  const hasUpperLower = /[a-z]/.test(password) && /[A-Z]/.test(password);
-  const hasNumber = /\d/.test(password);
-  const hasSpecial = /[@$!%*?&#^()_+\-=\[\]{};':"\\|,.<>\/?]/.test(password);
-  const isMatched = password !== "" && password === confirmPassword;
+  const {
+    register,
+    handleSubmit,
+    watch,
+    setValue,
+    formState: { errors, isSubmitting },
+  } = useForm<RegisterFormValues>({
+    resolver: zodResolver(registerSchema),
+    mode: "onTouched",
+    defaultValues: {
+      fullName: "",
+      email: "",
+      password: "",
+      confirmPassword: "",
+      agreeTerms: true,
+    },
+  });
+
+  const busy = isSubmitting || socialBusy;
+  const fullName = watch("fullName") ?? "";
+  const email = watch("email") ?? "";
+  const password = watch("password") ?? "";
+  const confirmPassword = watch("confirmPassword") ?? "";
+
+  const { hasMinLength, hasUpperLower, hasNumber, hasSpecial, isMatched } =
+    getPasswordChecks(password, confirmPassword);
 
   function handleSocialRegister(provider: "Google" | "Facebook" | "Apple") {
     setError("");
     setSocialMessage(`Đang kết nối tài khoản ${provider}...`);
-    setBusy(true);
+    setSocialBusy(true);
 
     setTimeout(() => {
-      setBusy(false);
+      setSocialBusy(false);
       setSocialMessage("");
       // Simulation of social login redirect or success
-      setEmail(`user.${provider.toLowerCase()}@example.com`);
-      setFullName(`Người dùng ${provider}`);
+      setValue("email", `user.${provider.toLowerCase()}@example.com`);
+      setValue("fullName", `Người dùng ${provider}`);
       setSuccess(true);
     }, 1200);
   }
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function onSubmit(values: RegisterFormValues) {
     setError("");
     setSocialMessage("");
-
-    if (!agreeTerms) {
-      setError("Bạn cần đồng ý với Điều khoản sử dụng và Chính sách bảo mật.");
-      return;
-    }
-
-    if (!hasMinLength || !hasUpperLower || !hasNumber || !hasSpecial) {
-      setError(
-        "Mật khẩu phải chứa ít nhất 8 ký tự, gồm chữ hoa, chữ thường, số và ký tự đặc biệt."
-      );
-      return;
-    }
-
-    if (!isMatched) {
-      setError("Mật khẩu xác nhận không trùng khớp.");
-      return;
-    }
-
-    setBusy(true);
 
     try {
       await api<{ message: string }>("/auth/register", {
         method: "POST",
         body: JSON.stringify({
-          fullName: fullName.trim(),
-          email: email.trim(),
-          password,
-          confirmPassword,
+          fullName: values.fullName.trim(),
+          email: values.email.trim(),
+          password: values.password,
+          confirmPassword: values.confirmPassword,
         }),
       });
 
@@ -90,8 +90,6 @@ export default function RegisterPage({
       } else {
         setError("Đã xảy ra lỗi khi đăng ký. Vui lòng thử lại.");
       }
-    } finally {
-      setBusy(false);
     }
   }
 
@@ -269,7 +267,7 @@ export default function RegisterPage({
                   </div>
                 )}
 
-                <form onSubmit={handleSubmit} noValidate>
+                <form onSubmit={handleSubmit(onSubmit)} noValidate>
                   <div className="form-group">
                     <label htmlFor="reg-fullname">Họ và tên</label>
                     <div className="input-with-icon">
@@ -286,14 +284,19 @@ export default function RegisterPage({
                       <input
                         id="reg-fullname"
                         type="text"
-                        required
                         placeholder="Nguyễn Văn A"
-                        value={fullName}
-                        onChange={(e) => setFullName(e.target.value)}
                         disabled={busy}
                         autoComplete="name"
+                        aria-invalid={Boolean(errors.fullName)}
+                        className={errors.fullName ? "input-error" : undefined}
+                        {...register("fullName")}
                       />
                     </div>
+                    {errors.fullName && (
+                      <p role="alert" className="form-field-error">
+                        {errors.fullName.message}
+                      </p>
+                    )}
                   </div>
 
                   <div className="form-group">
@@ -312,14 +315,19 @@ export default function RegisterPage({
                       <input
                         id="reg-email"
                         type="email"
-                        required
                         placeholder="name@example.com"
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
                         disabled={busy}
                         autoComplete="email"
+                        aria-invalid={Boolean(errors.email)}
+                        className={errors.email ? "input-error" : undefined}
+                        {...register("email")}
                       />
                     </div>
+                    {errors.email && (
+                      <p role="alert" className="form-field-error">
+                        {errors.email.message}
+                      </p>
+                    )}
                   </div>
 
                   <div className="form-group">
@@ -345,12 +353,12 @@ export default function RegisterPage({
                       <input
                         id="reg-password"
                         type={showPassword ? "text" : "password"}
-                        required
                         placeholder="Nhập mật khẩu"
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
                         disabled={busy}
                         autoComplete="new-password"
+                        aria-invalid={Boolean(errors.password)}
+                        className={errors.password ? "input-error" : undefined}
+                        {...register("password")}
                       />
                       <button
                         type="button"
@@ -364,6 +372,11 @@ export default function RegisterPage({
                         {showPassword ? "🙈" : "👁️"}
                       </button>
                     </div>
+                    {errors.password && (
+                      <p role="alert" className="form-field-error">
+                        {errors.password.message}
+                      </p>
+                    )}
                   </div>
 
                   <div className="form-group">
@@ -391,12 +404,14 @@ export default function RegisterPage({
                       <input
                         id="reg-confirm-password"
                         type={showConfirmPassword ? "text" : "password"}
-                        required
                         placeholder="Nhập lại mật khẩu"
-                        value={confirmPassword}
-                        onChange={(e) => setConfirmPassword(e.target.value)}
                         disabled={busy}
                         autoComplete="new-password"
+                        aria-invalid={Boolean(errors.confirmPassword)}
+                        className={
+                          errors.confirmPassword ? "input-error" : undefined
+                        }
+                        {...register("confirmPassword")}
                       />
                       <button
                         type="button"
@@ -412,6 +427,11 @@ export default function RegisterPage({
                         {showConfirmPassword ? "🙈" : "👁️"}
                       </button>
                     </div>
+                    {errors.confirmPassword && (
+                      <p role="alert" className="form-field-error">
+                        {errors.confirmPassword.message}
+                      </p>
+                    )}
                   </div>
 
                   {/* Dynamic Password Checklists */}
@@ -441,9 +461,9 @@ export default function RegisterPage({
                     <label className="checkbox-label">
                       <input
                         type="checkbox"
-                        checked={agreeTerms}
-                        onChange={(e) => setAgreeTerms(e.target.checked)}
                         disabled={busy}
+                        aria-invalid={Boolean(errors.agreeTerms)}
+                        {...register("agreeTerms")}
                       />
                       <span>
                         Tôi đồng ý với{" "}
@@ -457,6 +477,11 @@ export default function RegisterPage({
                         của EventGo
                       </span>
                     </label>
+                    {errors.agreeTerms && (
+                      <p role="alert" className="form-field-error">
+                        {errors.agreeTerms.message}
+                      </p>
+                    )}
                   </div>
 
                   <button

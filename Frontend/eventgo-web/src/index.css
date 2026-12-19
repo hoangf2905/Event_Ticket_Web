@@ -1795,6 +1795,26 @@ input:focus-visible {
   border-color: var(--ink);
 }
 
+.login-modal input.input-error,
+.input-with-icon input.input-error {
+  border-color: #d92d20;
+  background: #fffbfa;
+}
+
+.login-modal input.input-error:focus,
+.input-with-icon input.input-error:focus {
+  border-color: #d92d20;
+  box-shadow: 0 0 0 3px rgba(217, 45, 32, 0.12);
+}
+
+.form-field-error {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #b42318;
+  font-weight: 600;
+}
+
 .login-modal form .button {
   margin-top: 5px;
   border: 0;

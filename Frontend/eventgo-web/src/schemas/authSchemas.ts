@@ -1,0 +1,69 @@
+import * as z from "zod";
+
+export const loginSchema = z.object({
+  email: z
+    .string()
+    .trim()
+    .min(1, "Vui lòng nhập email.")
+    .email("Email không hợp lệ.")
+    .max(256, "Email không được vượt quá 256 ký tự."),
+  password: z
+    .string()
+    .min(1, "Vui lòng nhập mật khẩu.")
+    .max(128, "Mật khẩu không được vượt quá 128 ký tự."),
+});
+
+export type LoginFormValues = z.infer<typeof loginSchema>;
+
+export const PASSWORD_SPECIAL_CHAR_REGEX = /[^a-zA-Z0-9]/;
+
+export function getPasswordChecks(password: string, confirmPassword: string) {
+  return {
+    hasMinLength: password.length >= 8,
+    hasUpperLower: /[a-z]/.test(password) && /[A-Z]/.test(password),
+    hasNumber: /\d/.test(password),
+    hasSpecial: PASSWORD_SPECIAL_CHAR_REGEX.test(password),
+    isMatched: password !== "" && password === confirmPassword,
+  };
+}
+
+export const registerSchema = z
+  .object({
+    fullName: z
+      .string()
+      .trim()
+      .min(1, "Vui lòng nhập họ và tên.")
+      .min(2, "Họ và tên phải có từ 2 đến 150 ký tự.")
+      .max(150, "Họ và tên phải có từ 2 đến 150 ký tự."),
+    email: z
+      .string()
+      .trim()
+      .min(1, "Vui lòng nhập email.")
+      .email("Email không hợp lệ.")
+      .max(256, "Email không được vượt quá 256 ký tự."),
+    password: z
+      .string()
+      .min(1, "Vui lòng nhập mật khẩu.")
+      .min(8, "Mật khẩu phải có từ 8 đến 128 ký tự.")
+      .max(128, "Mật khẩu phải có từ 8 đến 128 ký tự.")
+      .refine((v) => /[a-z]/.test(v), "Mật khẩu phải chứa ít nhất 1 chữ cái thường.")
+      .refine((v) => /[A-Z]/.test(v), "Mật khẩu phải chứa ít nhất 1 chữ cái hoa.")
+      .refine((v) => /\d/.test(v), "Mật khẩu phải chứa ít nhất 1 chữ số.")
+      .refine(
+        (v) => PASSWORD_SPECIAL_CHAR_REGEX.test(v),
+        "Mật khẩu phải chứa ít nhất 1 ký tự đặc biệt."
+      ),
+    confirmPassword: z.string().min(1, "Vui lòng xác nhận mật khẩu."),
+    agreeTerms: z
+      .boolean()
+      .refine(
+        (checked) => checked,
+        "Bạn cần đồng ý với Điều khoản dịch vụ và Chính sách bảo mật."
+      ),
+  })
+  .refine((data) => data.password === data.confirmPassword, {
+    message: "Mật khẩu xác nhận không trùng khớp.",
+    path: ["confirmPassword"],
+  });
+
+export type RegisterFormValues = z.infer<typeof registerSchema>;
