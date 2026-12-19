@@ -8,6 +8,7 @@ import {
   ChevronRight,
   Loader2,
   AlertCircle,
+  Clock,
 } from "lucide-react";
 import { getPublishedEventById } from "../../services/eventService";
 import { resolveMediaUrl } from "../../services/api";
@@ -50,7 +51,13 @@ export const EventDetailPage = () => {
         if (cancelled) return;
         setEvent(data);
         if (data.ticketTypes.length > 0) {
-          setSelectedTier(data.ticketTypes[0].id);
+          const nowMs = Date.now();
+          const firstOpenTier = data.ticketTypes.find(
+            (t) =>
+              t.availableQuantity > 0 &&
+              new Date(t.saleEndsAt).getTime() > nowMs,
+          );
+          setSelectedTier(firstOpenTier?.id ?? data.ticketTypes[0].id);
         }
       })
       .catch((err) => {
@@ -89,9 +96,18 @@ export const EventDetailPage = () => {
     );
   }
 
+  const now = Date.now();
+  const isEnded = new Date(event.endsAt).getTime() <= now;
   const currentTier: TicketTypeResponse | undefined = event.ticketTypes.find(
     (t) => t.id === selectedTier,
   );
+  const isSaleClosed = currentTier
+    ? new Date(currentTier.saleEndsAt).getTime() <= now
+    : false;
+  const canCheckout =
+    !isEnded &&
+    !isSaleClosed &&
+    Boolean(currentTier && currentTier.availableQuantity > 0);
   const totalPrice = currentTier ? currentTier.price * quantity : 0;
   const maxQty = currentTier
     ? Math.min(currentTier.maxQuantityPerOrder, currentTier.availableQuantity)
@@ -119,9 +135,17 @@ export const EventDetailPage = () => {
               }`}
             />
             <div className="text-center relative z-10">
-              <span className="text-xs uppercase tracking-widest text-emerald-400 font-bold px-3 py-1 bg-emerald-500/10 rounded-full border border-emerald-500/20">
-                {event.categoryName}
-              </span>
+              <div className="inline-flex flex-wrap items-center justify-center gap-2">
+                <span className="text-xs uppercase tracking-widest text-emerald-400 font-bold px-3 py-1 bg-emerald-500/10 rounded-full border border-emerald-500/20">
+                  {event.categoryName}
+                </span>
+                {isEnded && (
+                  <span className="inline-flex items-center gap-1.5 text-xs uppercase tracking-wider text-red-300 font-bold px-3 py-1 bg-red-500/20 rounded-full border border-red-500/40 backdrop-blur-sm">
+                    <Clock className="w-3.5 h-3.5" />
+                    Sự kiện đã kết thúc
+                  </span>
+                )}
+              </div>
               <h1 className="text-3xl font-extrabold text-white mt-4">
                 {event.title}
               </h1>
@@ -245,41 +269,62 @@ export const EventDetailPage = () => {
               <p className="text-sm text-slate-400">Chưa có loại vé nào.</p>
             ) : (
               <>
+                {isEnded && (
+                  <div className="mb-4 p-3 rounded-xl bg-red-500/10 border border-red-500/25 text-red-300 text-xs flex items-center gap-2">
+                    <Clock className="w-4 h-4 shrink-0" />
+                    <span>Sự kiện đã kết thúc và ngừng nhận đặt vé.</span>
+                  </div>
+                )}
+
                 <div className="space-y-3 mb-6">
-                  {event.ticketTypes.map((tier) => (
-                    <div
-                      key={tier.id}
-                      onClick={() =>
-                        tier.availableQuantity > 0 && setSelectedTier(tier.id)
-                      }
-                      className={`p-3.5 rounded-xl border transition-all ${
-                        tier.availableQuantity === 0
-                          ? "opacity-50 cursor-not-allowed border-slate-800 bg-slate-900/40"
-                          : selectedTier === tier.id
-                            ? "border-emerald-500 bg-emerald-500/10 cursor-pointer"
-                            : "border-slate-800 bg-slate-900/60 hover:border-slate-700 cursor-pointer"
-                      }`}
-                    >
-                      <div className="flex justify-between items-center mb-1">
-                        <span className="font-semibold text-sm text-white">
-                          {tier.name}
-                        </span>
-                        <span className="text-emerald-400 font-bold text-sm">
-                          {tier.price === 0
-                            ? "Miễn phí"
-                            : `${tier.price.toLocaleString("vi-VN")}đ`}
-                        </span>
-                      </div>
-                      {tier.description && (
-                        <p className="text-xs text-slate-400">{tier.description}</p>
-                      )}
-                      <p className="text-xs text-slate-500 mt-1">
-                        {tier.availableQuantity > 0
+                  {event.ticketTypes.map((tier) => {
+                    const tierSaleClosed =
+                      new Date(tier.saleEndsAt).getTime() <= now;
+                    const tierUnavailable =
+                      isEnded || tierSaleClosed || tier.availableQuantity === 0;
+                    const tierStatusText = isEnded
+                      ? "Sự kiện đã kết thúc"
+                      : tierSaleClosed
+                        ? "Đã đóng bán"
+                        : tier.availableQuantity > 0
                           ? `Còn ${tier.availableQuantity} vé`
-                          : "Hết vé"}
-                      </p>
-                    </div>
-                  ))}
+                          : "Hết vé";
+
+                    return (
+                      <div
+                        key={tier.id}
+                        onClick={() =>
+                          !tierUnavailable && setSelectedTier(tier.id)
+                        }
+                        className={`p-3.5 rounded-xl border transition-all ${
+                          tierUnavailable
+                            ? "opacity-50 cursor-not-allowed border-slate-800 bg-slate-900/40"
+                            : selectedTier === tier.id
+                              ? "border-emerald-500 bg-emerald-500/10 cursor-pointer"
+                              : "border-slate-800 bg-slate-900/60 hover:border-slate-700 cursor-pointer"
+                        }`}
+                      >
+                        <div className="flex justify-between items-center mb-1">
+                          <span className="font-semibold text-sm text-white">
+                            {tier.name}
+                          </span>
+                          <span className="text-emerald-400 font-bold text-sm">
+                            {tier.price === 0
+                              ? "Miễn phí"
+                              : `${tier.price.toLocaleString("vi-VN")}đ`}
+                          </span>
+                        </div>
+                        {tier.description && (
+                          <p className="text-xs text-slate-400">
+                            {tier.description}
+                          </p>
+                        )}
+                        <p className="text-xs text-slate-500 mt-1">
+                          {tierStatusText}
+                        </p>
+                      </div>
+                    );
+                  })}
                 </div>
 
                 {/* Quantity */}
@@ -287,8 +332,9 @@ export const EventDetailPage = () => {
                   <span className="text-sm text-slate-300 font-medium">Số lượng vé</span>
                   <div className="flex items-center gap-3">
                     <button
+                      disabled={!canCheckout}
                       onClick={() => setQuantity(Math.max(1, quantity - 1))}
-                      className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-white font-bold flex items-center justify-center"
+                      className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold flex items-center justify-center"
                     >
                       -
                     </button>
@@ -296,10 +342,11 @@ export const EventDetailPage = () => {
                       {quantity}
                     </span>
                     <button
+                      disabled={!canCheckout}
                       onClick={() =>
                         setQuantity(Math.min(maxQty || 10, quantity + 1))
                       }
-                      className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-white font-bold flex items-center justify-center"
+                      className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold flex items-center justify-center"
                     >
                       +
                     </button>
@@ -318,8 +365,9 @@ export const EventDetailPage = () => {
                   </div>
 
                   <button
-                    disabled={!currentTier || currentTier.availableQuantity === 0}
+                    disabled={!canCheckout}
                     onClick={() => {
+                      if (!canCheckout || !currentTier) return;
                       if (!isAuthenticated) {
                         navigate("/login", { state: { from: location } });
                         return;
@@ -330,8 +378,14 @@ export const EventDetailPage = () => {
                     }}
                     className="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 disabled:cursor-not-allowed text-slate-950 font-bold text-sm flex items-center justify-center gap-2 transition-all shadow-lg shadow-emerald-500/20"
                   >
-                    <span>Tiến hành đặt vé</span>
-                    <ChevronRight className="w-4 h-4" />
+                    <span>
+                      {isEnded
+                        ? "Sự kiện đã kết thúc"
+                        : isSaleClosed
+                          ? "Đã hết hạn mở bán vé"
+                          : "Tiến hành đặt vé"}
+                    </span>
+                    {canCheckout && <ChevronRight className="w-4 h-4" />}
                   </button>
 
                   <div className="flex items-center justify-center gap-1.5 text-[11px] text-slate-500">
