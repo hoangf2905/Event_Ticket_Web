@@ -1,7 +1,14 @@
-import { useState, useMemo, useEffect, useCallback } from "react";
+import { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import { useNavigate, useSearchParams, useLocation } from "react-router-dom";
+import { toast } from "sonner";
 import AccountPanel from "../../components/AccountPanel";
-import { getPublishedEvents, getEventCategories } from "../../services/eventService";
+import {
+  getPublishedEvents,
+  getEventCategories,
+  getSavedEvents,
+  saveEvent,
+  unsaveEvent,
+} from "../../services/eventService";
 import { resolveMediaUrl } from "../../services/api";
 import type { EventResponse, EventCategoryResponse } from "../../types";
 import { useAuthStore } from "../../stores/useAuthStore";
@@ -172,6 +179,7 @@ export const HomePage = () => {
   // UI state
   const [activeCategory, setActiveCategory] = useState("Tất cả");
   const [likedIds, setLikedIds] = useState<string[]>([]);
+  const savingIdsRef = useRef<Set<string>>(new Set());
   const [heroIndex, setHeroIndex] = useState(0);
   const [selectedEvent, setSelectedEvent] = useState<EventResponse | null>(
     null,
@@ -204,6 +212,27 @@ export const HomePage = () => {
       cancelled = true;
     };
   }, []);
+
+  // Load saved wishlist event IDs when authenticated
+  useEffect(() => {
+    if (!isAuthenticated) {
+      setLikedIds([]);
+      return;
+    }
+    let cancelled = false;
+    getSavedEvents()
+      .then((saved) => {
+        if (!cancelled) {
+          setLikedIds(saved.map((item) => item.id));
+        }
+      })
+      .catch(() => {
+        // Silently keep empty list if fetch fails
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthenticated]);
 
   // Build nav categories (API + "Tất cả" prepended)
   const navCategories = useMemo(() => {
@@ -270,13 +299,46 @@ export const HomePage = () => {
   const hero = heroSlides.length > 0 ? heroSlides[heroIndex % heroSlides.length] : null;
 
   const toggleLike = useCallback(
-    (id: string) =>
+    async (id: string) => {
+      if (!isAuthenticated) {
+        toast.info("Vui lòng đăng nhập để lưu sự kiện yêu thích.");
+        navigate("/login", { state: { from: location } });
+        return;
+      }
+
+      if (savingIdsRef.current.has(id)) return;
+      savingIdsRef.current.add(id);
+
+      const wasLiked = likedIds.includes(id);
       setLikedIds((current) =>
-        current.includes(id)
-          ? current.filter((item) => item !== id)
-          : [...current, id],
-      ),
-    [],
+        wasLiked ? current.filter((item) => item !== id) : [...current, id],
+      );
+
+      try {
+        if (wasLiked) {
+          await unsaveEvent(id);
+          toast.success("Đã bỏ lưu sự kiện.");
+        } else {
+          await saveEvent(id);
+          toast.success("Đã lưu sự kiện vào mục yêu thích.");
+        }
+      } catch (err: unknown) {
+        setLikedIds((current) =>
+          wasLiked
+            ? current.includes(id)
+              ? current
+              : [...current, id]
+            : current.filter((item) => item !== id),
+        );
+        toast.error(
+          (err as { message?: string })?.message ??
+            "Không thể cập nhật danh sách yêu thích.",
+        );
+      } finally {
+        savingIdsRef.current.delete(id);
+      }
+    },
+    [isAuthenticated, likedIds, navigate, location],
   );
 
   const scrollToCategory = (slug: string, label: string) => {
@@ -563,7 +625,12 @@ export const HomePage = () => {
                         toggleLike(event.id);
                       }}
                       className={likedIds.includes(event.id) ? "liked" : ""}
-                      aria-label="Lưu sự kiện"
+                      aria-pressed={likedIds.includes(event.id)}
+                      aria-label={
+                        likedIds.includes(event.id)
+                          ? "Bỏ lưu sự kiện"
+                          : "Lưu sự kiện"
+                      }
                     >
                       <Icon name="heart" />
                     </button>
@@ -665,7 +732,12 @@ export const HomePage = () => {
                               toggleLike(event.id);
                             }}
                             className={likedIds.includes(event.id) ? "liked" : ""}
-                            aria-label="Lưu sự kiện"
+                            aria-pressed={likedIds.includes(event.id)}
+                            aria-label={
+                              likedIds.includes(event.id)
+                                ? "Bỏ lưu sự kiện"
+                                : "Lưu sự kiện"
+                            }
                           >
                             <Icon name="heart" />
                           </button>

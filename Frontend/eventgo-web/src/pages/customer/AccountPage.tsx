@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -23,9 +23,16 @@ import {
   AlertCircle,
   Save,
   KeyRound,
+  Heart,
+  MapPin,
+  Clock,
+  RefreshCw,
 } from "lucide-react";
 import { useAuthStore } from "../../stores/useAuthStore";
 import { updateProfile, changePassword } from "../../services/authService";
+import { getSavedEvents, unsaveEvent } from "../../services/eventService";
+import { resolveMediaUrl } from "../../services/api";
+import type { SavedEventResponse } from "../../types";
 import {
   updateProfileSchema,
   changePasswordSchema,
@@ -34,10 +41,34 @@ import {
   type ChangePasswordFormValues,
 } from "../../schemas/authSchemas";
 
+function formatShortDate(dateStr: string): string {
+  const d = new Date(dateStr);
+  const hours = d.getHours().toString().padStart(2, "0");
+  const minutes = d.getMinutes().toString().padStart(2, "0");
+  const day = d.getDate().toString().padStart(2, "0");
+  const month = (d.getMonth() + 1).toString().padStart(2, "0");
+  const year = d.getFullYear();
+  return `${hours}:${minutes} · ${day}.${month}.${year}`;
+}
+
+function formatMinPrice(ticketTypes: SavedEventResponse["ticketTypes"]): string {
+  if (!ticketTypes || ticketTypes.length === 0) return "Liên hệ BTC";
+  const prices = ticketTypes.map((t) => t.price).filter((p) => p >= 0);
+  if (prices.length === 0) return "Liên hệ BTC";
+  const min = Math.min(...prices);
+  return min === 0 ? "Miễn phí" : `Từ ${min.toLocaleString("vi-VN")}đ`;
+}
+
 export const AccountPage = () => {
   const { user, updateUser, logout } = useAuthStore();
   const navigate = useNavigate();
   const isRedirectingRef = useRef(false);
+
+  const [activeTab, setActiveTab] = useState<"profile" | "saved">("profile");
+  const [savedEvents, setSavedEvents] = useState<SavedEventResponse[]>([]);
+  const [loadingSaved, setLoadingSaved] = useState(false);
+  const [savedError, setSavedError] = useState<string | null>(null);
+  const [unsavingId, setUnsavingId] = useState<string | null>(null);
 
   const [profileError, setProfileError] = useState<string | null>(null);
   const [profileSuccess, setProfileSuccess] = useState<string | null>(null);
@@ -107,6 +138,44 @@ export const AccountPage = () => {
       });
     }
   }, [user, resetProfile]);
+
+  const loadSavedEvents = useCallback(() => {
+    if (!user) return;
+    setLoadingSaved(true);
+    setSavedError(null);
+    getSavedEvents()
+      .then(setSavedEvents)
+      .catch((err: unknown) => {
+        setSavedError(
+          (err as { message?: string })?.message ??
+            "Không thể tải danh sách sự kiện đã lưu.",
+        );
+      })
+      .finally(() => setLoadingSaved(false));
+  }, [user]);
+
+  useEffect(() => {
+    if (user) {
+      loadSavedEvents();
+    } else {
+      setSavedEvents([]);
+    }
+  }, [user, loadSavedEvents]);
+
+  const handleRemoveSaved = async (ev: SavedEventResponse) => {
+    setUnsavingId(ev.id);
+    try {
+      await unsaveEvent(ev.id);
+      setSavedEvents((prev) => prev.filter((item) => item.id !== ev.id));
+      toast.success(`Đã bỏ lưu sự kiện "${ev.title}".`);
+    } catch (err: unknown) {
+      toast.error(
+        (err as { message?: string })?.message ?? "Không thể bỏ lưu sự kiện.",
+      );
+    } finally {
+      setUnsavingId(null);
+    }
+  };
 
   if (!user) {
     return null;
@@ -259,11 +328,181 @@ export const AccountPage = () => {
         </button>
       </div>
 
+      {/* Tabs */}
+      <div className="mt-6 inline-flex items-center gap-1.5 p-1 rounded-xl bg-slate-900/80 border border-slate-800">
+        <button
+          type="button"
+          onClick={() => setActiveTab("profile")}
+          className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold transition-colors ${
+            activeTab === "profile"
+              ? "bg-emerald-500/15 text-emerald-400 border border-emerald-500/30"
+              : "text-slate-400 hover:text-white border border-transparent"
+          }`}
+        >
+          <User className="w-3.5 h-3.5" />
+          <span>Hồ sơ & Bảo mật</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab("saved")}
+          className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold transition-colors ${
+            activeTab === "saved"
+              ? "bg-rose-500/15 text-rose-400 border border-rose-500/30"
+              : "text-slate-400 hover:text-white border border-transparent"
+          }`}
+        >
+          <Heart className="w-3.5 h-3.5" />
+          <span>Sự kiện đã lưu ({savedEvents.length})</span>
+        </button>
+      </div>
+
       {/* Main Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mt-6">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mt-5">
         {/* Left Column (2 cols) */}
         <div className="lg:col-span-2 space-y-6">
-          {/* Personal Information Form */}
+          {activeTab === "saved" ? (
+            <section className="bg-slate-900/60 border border-slate-800 rounded-2xl p-6 backdrop-blur space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-base font-bold text-white flex items-center gap-2">
+                  <Heart className="w-4 h-4 text-rose-400 fill-rose-400" />
+                  <span>Sự kiện đã lưu</span>
+                </h3>
+                <button
+                  type="button"
+                  onClick={loadSavedEvents}
+                  disabled={loadingSaved}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs transition-colors disabled:opacity-50"
+                  title="Làm mới"
+                >
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 ${loadingSaved ? "animate-spin" : ""}`}
+                  />
+                  <span>Làm mới</span>
+                </button>
+              </div>
+
+              {loadingSaved ? (
+                <div className="flex items-center justify-center py-12 gap-3 text-slate-400">
+                  <Loader2 className="w-5 h-5 animate-spin text-emerald-400" />
+                  <span className="text-sm">Đang tải sự kiện đã lưu…</span>
+                </div>
+              ) : savedError ? (
+                <div className="flex items-start gap-2 p-4 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-400">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{savedError}</span>
+                </div>
+              ) : savedEvents.length === 0 ? (
+                <div className="py-12 text-center space-y-3">
+                  <div className="w-12 h-12 rounded-2xl bg-slate-800/80 border border-slate-700/60 flex items-center justify-center mx-auto text-slate-500">
+                    <Heart className="w-5 h-5" />
+                  </div>
+                  <p className="text-sm text-slate-400">
+                    Bạn chưa lưu sự kiện yêu thích nào.
+                  </p>
+                  <Link
+                    to="/"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition-colors"
+                  >
+                    <span>Khám phá sự kiện</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </Link>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {savedEvents.map((ev) => {
+                    const coverUrl = resolveMediaUrl(ev.coverImageUrl);
+                    const isEnded = new Date(ev.endsAt).getTime() <= Date.now();
+                    return (
+                      <div
+                        key={ev.id}
+                        className="flex flex-col sm:flex-row gap-4 p-3.5 rounded-xl bg-slate-950/50 border border-slate-800 hover:border-slate-700 transition-colors"
+                      >
+                        <Link
+                          to={`/events/${ev.id}`}
+                          className="sm:w-36 aspect-video sm:aspect-[16/10] shrink-0 rounded-lg overflow-hidden bg-gradient-to-br from-slate-800 to-emerald-950/40 flex items-center justify-center"
+                        >
+                          {coverUrl ? (
+                            <img
+                              src={coverUrl}
+                              alt={ev.title}
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <Calendar className="w-6 h-6 text-emerald-400/60" />
+                          )}
+                        </Link>
+
+                        <div className="flex-1 min-w-0 flex flex-col justify-between gap-2">
+                          <div>
+                            <div className="flex flex-wrap items-center gap-2 mb-1">
+                              <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                                {ev.categoryName}
+                              </span>
+                              {isEnded && (
+                                <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-red-500/10 text-red-400 border border-red-500/20">
+                                  <Clock className="w-3 h-3" />
+                                  Đã kết thúc
+                                </span>
+                              )}
+                            </div>
+                            <Link
+                              to={`/events/${ev.id}`}
+                              className="font-bold text-sm text-white hover:text-emerald-400 transition-colors line-clamp-1"
+                            >
+                              {ev.title}
+                            </Link>
+                            <p className="text-xs text-slate-400 mt-1 flex items-center gap-1.5">
+                              <Calendar className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                              <span className="truncate">
+                                {formatShortDate(ev.startsAt)}
+                              </span>
+                            </p>
+                            <p className="text-xs text-slate-400 mt-0.5 flex items-center gap-1.5">
+                              <MapPin className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                              <span className="truncate">
+                                {ev.venueName}, {ev.city}
+                              </span>
+                            </p>
+                          </div>
+
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800/80">
+                            <span className="text-xs font-bold text-emerald-400">
+                              {formatMinPrice(ev.ticketTypes)}
+                            </span>
+                            <div className="flex items-center gap-2">
+                              <Link
+                                to={`/events/${ev.id}`}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium transition-colors"
+                              >
+                                <span>Xem chi tiết</span>
+                                <ArrowRight className="w-3 h-3" />
+                              </Link>
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveSaved(ev)}
+                                disabled={unsavingId === ev.id}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/20 text-xs font-semibold transition-colors disabled:opacity-50"
+                                title="Bỏ lưu sự kiện"
+                              >
+                                {unsavingId === ev.id ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <Heart className="w-3.5 h-3.5 fill-current" />
+                                )}
+                                <span>Bỏ lưu</span>
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          ) : (
+            <>
+              {/* Personal Information Form */}
           <section className="bg-slate-900/60 border border-slate-800 rounded-2xl p-6 backdrop-blur">
             <h3 className="text-base font-bold text-white flex items-center gap-2 mb-4">
               <User className="w-4 h-4 text-emerald-400" />
@@ -611,6 +850,8 @@ export const AccountPage = () => {
               )}
             </div>
           </section>
+            </>
+          )}
         </div>
 
         {/* Right Column (1 col) */}

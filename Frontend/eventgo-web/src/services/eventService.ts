@@ -1,6 +1,8 @@
 import { api } from "./api";
 import type {
   EventResponse,
+  SavedEventResponse,
+  SavedEventStatusResponse,
   ManagedEventResponse,
   EventCategoryResponse,
   SaveEventRequest,
@@ -63,4 +65,23 @@ export function updateEvent(
 /** Danh mục sự kiện */
 export function getEventCategories(): Promise<EventCategoryResponse[]> {
   return api<EventCategoryResponse[]>("/event-categories");
+}
+
+/** Danh sách sự kiện đã lưu (yêu thích) của tôi */
+export function getSavedEvents(): Promise<SavedEventResponse[]> {
+  return api<SavedEventResponse[]>("/events/me/saved");
+}
+
+/** Lưu sự kiện vào danh sách yêu thích */
+export function saveEvent(eventId: string): Promise<SavedEventStatusResponse> {
+  return api<SavedEventStatusResponse>(`/events/${eventId}/save`, {
+    method: "POST",
+  });
+}
+
+/** Bỏ lưu sự kiện khỏi danh sách yêu thích */
+export function unsaveEvent(eventId: string): Promise<void> {
+  return api<void>(`/events/${eventId}/save`, {
+    method: "DELETE",
+  });
 }

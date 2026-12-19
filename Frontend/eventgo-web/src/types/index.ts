@@ -68,6 +68,16 @@ export interface EventResponse {
   ticketTypes: TicketTypeResponse[];
 }
 
+export interface SavedEventResponse extends EventResponse {
+  savedAt: string;
+}
+
+export interface SavedEventStatusResponse {
+  eventId: string;
+  saved: boolean;
+  savedAt: string;
+}
+
 export interface ManagedEventResponse extends EventResponse {
   createdByUserId: string;
   createdByName: string;

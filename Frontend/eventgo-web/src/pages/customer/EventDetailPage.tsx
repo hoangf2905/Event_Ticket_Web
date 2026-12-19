@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
+import { toast } from "sonner";
 import {
   Calendar,
   MapPin,
@@ -9,8 +10,14 @@ import {
   Loader2,
   AlertCircle,
   Clock,
+  Heart,
 } from "lucide-react";
-import { getPublishedEventById } from "../../services/eventService";
+import {
+  getPublishedEventById,
+  getSavedEvents,
+  saveEvent,
+  unsaveEvent,
+} from "../../services/eventService";
 import { resolveMediaUrl } from "../../services/api";
 import type { EventResponse, TicketTypeResponse } from "../../types";
 import { useAuthStore } from "../../stores/useAuthStore";
@@ -36,6 +43,8 @@ export const EventDetailPage = () => {
   const [error, setError] = useState<string | null>(null);
   const [selectedTier, setSelectedTier] = useState<string>("");
   const [quantity, setQuantity] = useState<number>(1);
+  const [isSaved, setIsSaved] = useState(false);
+  const [savingWishlist, setSavingWishlist] = useState(false);
   const [lightboxImage, setLightboxImage] = useState<{
     url: string;
     caption: string;
@@ -71,6 +80,56 @@ export const EventDetailPage = () => {
       cancelled = true;
     };
   }, [id]);
+
+  useEffect(() => {
+    if (!isAuthenticated || !id) {
+      setIsSaved(false);
+      return;
+    }
+    let cancelled = false;
+    getSavedEvents()
+      .then((saved) => {
+        if (!cancelled) {
+          setIsSaved(saved.some((item) => item.id === id));
+        }
+      })
+      .catch(() => {
+        // Keep current saved state on failure
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthenticated, id]);
+
+  const handleToggleSave = async () => {
+    if (!event) return;
+    if (!isAuthenticated) {
+      toast.info("Vui lòng đăng nhập để lưu sự kiện yêu thích.");
+      navigate("/login", { state: { from: location } });
+      return;
+    }
+    if (savingWishlist) return;
+    setSavingWishlist(true);
+    const nextSaved = !isSaved;
+    setIsSaved(nextSaved);
+    try {
+      if (nextSaved) {
+        await saveEvent(event.id);
+        toast.success("Đã lưu sự kiện vào mục yêu thích.");
+      } else {
+        await unsaveEvent(event.id);
+        toast.success("Đã bỏ lưu sự kiện.");
+      }
+    } catch (err: unknown) {
+      setIsSaved(!nextSaved);
+      toast.error(
+        (err as { message?: string })?.message ??
+          "Không thể cập nhật danh sách yêu thích.",
+      );
+    } finally {
+      setSavingWishlist(false);
+    }
+  };
 
   if (loading) {
     return (
@@ -120,6 +179,21 @@ export const EventDetailPage = () => {
         <div className="lg:col-span-2 space-y-6">
           {/* Banner */}
           <div className="aspect-video w-full rounded-2xl bg-gradient-to-tr from-slate-900 to-emerald-950/40 border border-slate-800 flex items-center justify-center p-8 relative overflow-hidden">
+            <button
+              type="button"
+              onClick={handleToggleSave}
+              disabled={savingWishlist}
+              aria-pressed={isSaved}
+              aria-label={isSaved ? "Bỏ lưu sự kiện" : "Lưu sự kiện"}
+              className={`absolute top-4 right-4 z-20 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold backdrop-blur-md border transition-all disabled:opacity-60 ${
+                isSaved
+                  ? "bg-rose-500/90 text-white border-rose-400 shadow-lg shadow-rose-500/30 hover:bg-rose-500"
+                  : "bg-slate-950/60 text-slate-200 border-slate-700/80 hover:border-rose-400/60 hover:text-rose-300"
+              }`}
+            >
+              <Heart className={`w-3.5 h-3.5 ${isSaved ? "fill-current" : ""}`} />
+              <span>{isSaved ? "Đã lưu" : "Lưu sự kiện"}</span>
+            </button>
             {event.coverImageUrl && (
               <img
                 src={resolveMediaUrl(event.coverImageUrl)}
