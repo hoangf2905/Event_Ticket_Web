@@ -2,6 +2,7 @@ import { Link, Outlet, useLocation } from "react-router-dom";
 import {
   LayoutDashboard,
   CalendarCheck,
+  Tags,
   Users,
   CreditCard,
   Shield,
@@ -16,6 +17,7 @@ export const AdminLayout = () => {
   const navItems = [
     { label: "Dashboard", path: "/admin", icon: LayoutDashboard },
     { label: "Duyệt sự kiện", path: "/admin/events", icon: CalendarCheck },
+    { label: "Danh mục sự kiện", path: "/admin/categories", icon: Tags },
     { label: "Quản lý User", path: "/admin/users", icon: Users },
     { label: "Giao dịch & Vé", path: "/admin/transactions", icon: CreditCard },
   ];

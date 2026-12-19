@@ -1,5 +1,21 @@
 import { api } from "./api";
-import type { ManagedEventResponse, AdminUserResponse } from "../types";
+import type {
+  ManagedEventResponse,
+  AdminUserResponse,
+  EventCategoryResponse,
+} from "../types";
+
+export interface CreateEventCategoryPayload {
+  name: string;
+  slug?: string;
+  description?: string;
+}
+
+export interface UpdateEventCategoryPayload {
+  name: string;
+  slug: string;
+  description?: string;
+}
 
 /** Lấy danh sách sự kiện theo trạng thái (default: PendingApproval) */
 export function getEventsForReview(
@@ -64,6 +80,51 @@ export function updateAccountStatus(
 ): Promise<AdminUserResponse> {
   return api<AdminUserResponse>(`/platform-admin/users/${userId}/status`, {
     method: "PUT",
+    body: JSON.stringify({ isActive }),
+  });
+}
+
+/** Lấy tất cả danh mục sự kiện (bao gồm cả danh mục đã ẩn) */
+export function getAdminEventCategories(): Promise<EventCategoryResponse[]> {
+  return api<EventCategoryResponse[]>("/event-categories?includeInactive=true");
+}
+
+/** Tạo danh mục sự kiện mới */
+export function createEventCategory(
+  payload: CreateEventCategoryPayload,
+): Promise<EventCategoryResponse> {
+  return api<EventCategoryResponse>("/event-categories", {
+    method: "POST",
+    body: JSON.stringify({
+      name: payload.name.trim(),
+      slug: payload.slug?.trim() || null,
+      description: payload.description?.trim() || null,
+    }),
+  });
+}
+
+/** Cập nhật thông tin danh mục sự kiện */
+export function updateEventCategory(
+  id: string,
+  payload: UpdateEventCategoryPayload,
+): Promise<EventCategoryResponse> {
+  return api<EventCategoryResponse>(`/event-categories/${id}`, {
+    method: "PUT",
+    body: JSON.stringify({
+      name: payload.name.trim(),
+      slug: payload.slug.trim(),
+      description: payload.description?.trim() || null,
+    }),
+  });
+}
+
+/** Bật/tắt (hiện/ẩn) danh mục sự kiện */
+export function updateEventCategoryStatus(
+  id: string,
+  isActive: boolean,
+): Promise<EventCategoryResponse> {
+  return api<EventCategoryResponse>(`/event-categories/${id}/status`, {
+    method: "PATCH",
     body: JSON.stringify({ isActive }),
   });
 }

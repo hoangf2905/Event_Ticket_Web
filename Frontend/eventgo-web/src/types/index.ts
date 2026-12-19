@@ -80,6 +80,8 @@ export interface EventCategoryResponse {
   id: string;
   name: string;
   slug: string;
+  description: string;
+  isActive: boolean;
 }
 
 export interface TicketResponse {
