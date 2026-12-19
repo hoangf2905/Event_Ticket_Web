@@ -38,6 +38,17 @@ export function publishEvent(id: string): Promise<ManagedEventResponse> {
   });
 }
 
+/** Hủy sự kiện (Draft/Approved/Published) */
+export function cancelEvent(
+  id: string,
+  reason?: string,
+): Promise<ManagedEventResponse> {
+  return api<ManagedEventResponse>(`/events/${id}/cancel`, {
+    method: "POST",
+    body: JSON.stringify({ reason: reason?.trim() || null }),
+  });
+}
+
 /** Cập nhật sự kiện */
 export function updateEvent(
   id: string,

@@ -1,7 +1,21 @@
 import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
-import { Plus, Edit, QrCode, Loader2, AlertCircle, Globe, CheckCircle2, X } from "lucide-react";
-import { getMyEvents, publishEvent } from "../../services/eventService";
+import {
+  Plus,
+  Edit,
+  QrCode,
+  Loader2,
+  AlertCircle,
+  Globe,
+  CheckCircle2,
+  X,
+  Ban,
+} from "lucide-react";
+import {
+  getMyEvents,
+  publishEvent,
+  cancelEvent,
+} from "../../services/eventService";
 import type { ManagedEventResponse } from "../../types";
 
 function formatEventDate(startsAt: string): string {
@@ -27,6 +41,12 @@ function getStatusLabel(status: string): string {
   return map[status] ?? status;
 }
 
+const CANCELLABLE_STATUSES = new Set(["Draft", "Approved", "Published"]);
+
+function canCancelEvent(status: string): boolean {
+  return CANCELLABLE_STATUSES.has(status);
+}
+
 function getStatusClass(status: string): string {
   if (status === "Published")
     return "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20";
@@ -34,9 +54,104 @@ function getStatusClass(status: string): string {
     return "bg-blue-500/10 text-blue-400 border border-blue-500/20";
   if (status === "PendingApproval")
     return "bg-amber-500/10 text-amber-400 border border-amber-500/20";
-  if (status === "Rejected")
+  if (status === "Rejected" || status === "Cancelled")
     return "bg-red-500/10 text-red-400 border border-red-500/20";
   return "bg-slate-800 text-slate-400";
+}
+
+function CancelEventModal({
+  event,
+  submitting,
+  error,
+  onConfirm,
+  onClose,
+}: {
+  event: ManagedEventResponse;
+  submitting: boolean;
+  error: string | null;
+  onConfirm: (reason: string) => void;
+  onClose: () => void;
+}) {
+  const [reason, setReason] = useState("");
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+      <div className="bg-[#151c24] border border-red-900/50 rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 className="text-base font-bold text-white">Hủy sự kiện</h2>
+            <p className="text-xs text-slate-400 mt-1">
+              Bạn sắp hủy sự kiện{" "}
+              <span className="text-white font-semibold">"{event.title}"</span>.
+              Hành động này không thể hoàn tác.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={submitting}
+            className="p-1 text-slate-400 hover:text-white transition-colors disabled:opacity-50"
+            title="Đóng"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="space-y-1.5">
+          <label
+            htmlFor="cancel-event-reason"
+            className="block text-xs font-medium text-slate-300"
+          >
+            Lý do hủy sự kiện
+          </label>
+          <textarea
+            id="cancel-event-reason"
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            placeholder="Nhập lý do hủy sự kiện (không bắt buộc)…"
+            rows={4}
+            maxLength={2000}
+            disabled={submitting}
+            className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white resize-none focus:outline-none focus:border-red-500 disabled:opacity-50"
+          />
+          <p className="text-[11px] text-slate-500 text-right">
+            {reason.length}/2000
+          </p>
+        </div>
+
+        {error && (
+          <div className="flex items-start gap-2 p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-400">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        <div className="flex gap-2 justify-end pt-1">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={submitting}
+            className="px-4 py-2 text-xs rounded-lg bg-slate-800 hover:bg-slate-700 text-white transition-colors disabled:opacity-50"
+          >
+            Đóng
+          </button>
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={() => onConfirm(reason)}
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs rounded-lg bg-red-500/20 hover:bg-red-500/30 text-red-400 border border-red-500/30 font-semibold transition-colors disabled:opacity-50"
+          >
+            {submitting ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Ban className="w-3.5 h-3.5" />
+            )}
+            <span>{submitting ? "Đang hủy…" : "Xác nhận hủy"}</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 export const EventListPage = () => {
@@ -44,6 +159,11 @@ export const EventListPage = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [publishingId, setPublishingId] = useState<string | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<ManagedEventResponse | null>(
+    null,
+  );
+  const [cancellingId, setCancellingId] = useState<string | null>(null);
+  const [cancelError, setCancelError] = useState<string | null>(null);
   const [actionMessage, setActionMessage] = useState<{
     type: "success" | "error";
     text: string;
@@ -98,6 +218,42 @@ export const EventListPage = () => {
       });
     } finally {
       setPublishingId(null);
+    }
+  };
+
+  const openCancelModal = (ev: ManagedEventResponse) => {
+    setCancelError(null);
+    setCancelTarget(ev);
+  };
+
+  const closeCancelModal = () => {
+    if (cancellingId) return;
+    setCancelError(null);
+    setCancelTarget(null);
+  };
+
+  const handleCancelConfirm = async (reason: string) => {
+    if (!cancelTarget) return;
+    const target = cancelTarget;
+    setCancellingId(target.id);
+    setCancelError(null);
+    setActionMessage(null);
+    try {
+      const updated = await cancelEvent(target.id, reason);
+      setEvents((prev) =>
+        prev.map((item) => (item.id === target.id ? updated : item)),
+      );
+      setCancelTarget(null);
+      setActionMessage({
+        type: "success",
+        text: `Đã hủy sự kiện "${target.title}" thành công.`,
+      });
+    } catch (err: unknown) {
+      const msg =
+        (err as { message?: string })?.message ?? "Không thể hủy sự kiện.";
+      setCancelError(msg);
+    } finally {
+      setCancellingId(null);
     }
   };
 
@@ -214,43 +370,57 @@ export const EventListPage = () => {
                           </p>
                         )}
                       </td>
-                      <td className="py-3.5 px-4 text-right space-x-2">
-                        {ev.status === "Approved" && (
-                          <button
-                            type="button"
-                            onClick={() => handlePublish(ev)}
-                            disabled={publishingId === ev.id}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs transition-colors shadow-sm disabled:opacity-50"
-                            title="Công khai sự kiện lên trang chủ"
-                          >
-                            {publishingId === ev.id ? (
-                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                            ) : (
-                              <Globe className="w-3.5 h-3.5" />
-                            )}
-                            <span>Công khai</span>
-                          </button>
-                        )}
-                        {ev.status === "Published" && (
-                          <Link
-                            to="/organizer/check-in"
-                            className="p-1.5 inline-block text-slate-400 hover:text-emerald-400 rounded hover:bg-slate-800"
-                            title="Soát vé QR"
-                          >
-                            <QrCode className="w-4 h-4" />
-                          </Link>
-                        )}
-                        {(ev.status === "Draft" ||
-                          ev.status === "PendingApproval" ||
-                          ev.status === "Rejected") && (
-                          <Link
-                            to={`/organizer/create-event?editId=${ev.id}`}
-                            className="p-1.5 inline-block text-slate-400 hover:text-white rounded hover:bg-slate-800"
-                            title="Chỉnh sửa"
-                          >
-                            <Edit className="w-4 h-4" />
-                          </Link>
-                        )}
+                      <td className="py-3.5 px-4 text-right">
+                        <div className="inline-flex items-center justify-end gap-2">
+                          {ev.status === "Approved" && (
+                            <button
+                              type="button"
+                              onClick={() => handlePublish(ev)}
+                              disabled={publishingId === ev.id}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs transition-colors shadow-sm disabled:opacity-50"
+                              title="Công khai sự kiện lên trang chủ"
+                            >
+                              {publishingId === ev.id ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <Globe className="w-3.5 h-3.5" />
+                              )}
+                              <span>Công khai</span>
+                            </button>
+                          )}
+                          {ev.status === "Published" && (
+                            <Link
+                              to="/organizer/check-in"
+                              className="p-1.5 inline-block text-slate-400 hover:text-emerald-400 rounded hover:bg-slate-800"
+                              title="Soát vé QR"
+                            >
+                              <QrCode className="w-4 h-4" />
+                            </Link>
+                          )}
+                          {(ev.status === "Draft" ||
+                            ev.status === "PendingApproval" ||
+                            ev.status === "Rejected") && (
+                            <Link
+                              to={`/organizer/create-event?editId=${ev.id}`}
+                              className="p-1.5 inline-block text-slate-400 hover:text-white rounded hover:bg-slate-800"
+                              title="Chỉnh sửa"
+                            >
+                              <Edit className="w-4 h-4" />
+                            </Link>
+                          )}
+                          {canCancelEvent(ev.status) && (
+                            <button
+                              type="button"
+                              onClick={() => openCancelModal(ev)}
+                              disabled={cancellingId === ev.id}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/20 text-xs font-semibold transition-colors disabled:opacity-50"
+                              title="Hủy sự kiện"
+                            >
+                              <Ban className="w-3.5 h-3.5" />
+                              <span>Hủy sự kiện</span>
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -259,6 +429,16 @@ export const EventListPage = () => {
             </div>
           )}
         </div>
+      )}
+
+      {cancelTarget && (
+        <CancelEventModal
+          event={cancelTarget}
+          submitting={cancellingId === cancelTarget.id}
+          error={cancelError}
+          onConfirm={handleCancelConfirm}
+          onClose={closeCancelModal}
+        />
       )}
     </div>
   );
