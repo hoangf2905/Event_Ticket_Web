@@ -105,7 +105,9 @@ if (app.Environment.IsDevelopment())
     app.UseSwaggerUI();
 }
 
-app.UseHttpsRedirection();
+app.UseWhen(
+    context => !context.Request.Path.StartsWithSegments("/api/payments/callback"),
+    branch => branch.UseHttpsRedirection());
 
 app.UseRouting();
 

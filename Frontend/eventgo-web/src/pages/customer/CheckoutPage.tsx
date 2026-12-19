@@ -1,52 +1,306 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { ShieldCheck, CreditCard, ArrowLeft, CheckCircle2 } from "lucide-react";
+import {
+  ShieldCheck,
+  CreditCard,
+  ArrowLeft,
+  CheckCircle2,
+  Loader2,
+  AlertCircle,
+  Copy,
+  Check,
+  QrCode,
+  Clock,
+} from "lucide-react";
+import { useAuthStore } from "../../stores/useAuthStore";
+import {
+  createOrder,
+  createPayment,
+  createReservation,
+  getPaymentStatus,
+  notifyPaymentPaid,
+} from "../../services/paymentService";
+import type {
+  CreatePaymentResponse,
+  EventResponse,
+  TicketTypeResponse,
+} from "../../types";
+
+type CheckoutStage =
+  | "idle"
+  | "creating"
+  | "pending"
+  | "confirming"
+  | "success";
+
+interface CheckoutLocationState {
+  event?: EventResponse;
+  tier?: TicketTypeResponse;
+  quantity?: number;
+  totalPrice?: number;
+}
+
+function generateIdempotencyKey(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
+}
 
 export const CheckoutPage = () => {
   const location = useLocation();
   const navigate = useNavigate();
-  const state = location.state as { tier?: { name: string; price: number }; quantity?: number; totalPrice?: number } | null;
+  const { user } = useAuthStore();
+  const state = location.state as CheckoutLocationState | null;
 
-  const [fullName, setFullName] = useState("Nguyễn Việt Huỳnh");
-  const [email, setEmail] = useState("huynh@eventgo.vn");
-  const [phone, setPhone] = useState("0912345678");
-  const [paymentMethod, setPaymentMethod] = useState<"VNPAY" | "MOMO" | "BANK">("VNPAY");
-  const [isSuccess, setIsSuccess] = useState(false);
-
-  const tierName = state?.tier?.name ?? "Standard GA";
+  const event = state?.event;
+  const tier = state?.tier;
   const quantity = state?.quantity ?? 1;
-  const totalPrice = state?.totalPrice ?? 650000;
+  const totalPrice = tier ? tier.price * quantity : (state?.totalPrice ?? 0);
 
-  const handlePay = (e: React.FormEvent) => {
-    e.preventDefault();
-    setIsSuccess(true);
+  const [fullName, setFullName] = useState(user?.fullName ?? "");
+  const [email, setEmail] = useState(user?.email ?? "");
+  const [phone, setPhone] = useState(user?.phoneNumber ?? "");
+  const [paymentMethod, setPaymentMethod] = useState<"VNPAY" | "MOMO" | "BANK">("VNPAY");
+
+  const [stage, setStage] = useState<CheckoutStage>("idle");
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [payment, setPayment] = useState<CreatePaymentResponse | null>(null);
+  const [copiedField, setCopiedField] = useState<string | null>(null);
+  const [remainingSeconds, setRemainingSeconds] = useState<number | null>(null);
+
+  const idempotencyKeyRef = useRef<string>(generateIdempotencyKey());
+  const orderIdRef = useRef<string | null>(null);
+  const pollTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (pollTimerRef.current !== null) {
+        window.clearInterval(pollTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!payment?.expiresAt || (stage !== "pending" && stage !== "confirming")) {
+      setRemainingSeconds(null);
+      return;
+    }
+
+    const updateRemaining = () => {
+      const diff = Math.max(
+        0,
+        Math.floor((new Date(payment.expiresAt).getTime() - Date.now()) / 1000),
+      );
+      setRemainingSeconds(diff);
+    };
+
+    updateRemaining();
+    const timer = window.setInterval(updateRemaining, 1000);
+    return () => window.clearInterval(timer);
+  }, [payment?.expiresAt, stage]);
+
+  if (!event || !tier) {
+    return (
+      <div className="max-w-lg mx-auto px-4 py-16 text-center space-y-5">
+        <div className="w-16 h-16 rounded-full bg-slate-800 text-slate-400 mx-auto flex items-center justify-center">
+          <QrCode className="w-8 h-8" />
+        </div>
+        <div className="space-y-2">
+          <h1 className="text-xl font-bold text-white">Chưa có thông tin đặt vé</h1>
+          <p className="text-sm text-slate-400">
+            Vui lòng chọn sự kiện và hạng vé trước khi tiến hành thanh toán.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => navigate("/")}
+          className="px-6 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm transition-colors"
+        >
+          Khám phá sự kiện
+        </button>
+      </div>
+    );
+  }
+
+  const handleCopy = async (label: string, value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedField(label);
+      window.setTimeout(() => setCopiedField(null), 1800);
+    } catch {
+      // Clipboard API may be unavailable in restricted contexts
+    }
   };
 
-  if (isSuccess) {
+  const handleCreatePayment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+
+    if (!fullName.trim() || !email.trim() || !phone.trim()) {
+      setErrorMsg("Vui lòng nhập đầy đủ họ tên, email và số điện thoại.");
+      return;
+    }
+
+    setStage("creating");
+    try {
+      let orderId = orderIdRef.current;
+      if (!orderId) {
+        const reservation = await createReservation(
+          event.id,
+          tier.id,
+          quantity,
+          idempotencyKeyRef.current,
+        );
+        const order = await createOrder(
+          reservation.id,
+          fullName.trim(),
+          email.trim(),
+          phone.trim(),
+        );
+        orderId = order.id;
+        orderIdRef.current = order.id;
+      }
+
+      const createdPayment = await createPayment(orderId, paymentMethod);
+      setPayment(createdPayment);
+
+      if (createdPayment.status === "SUCCESS") {
+        setStage("success");
+      } else {
+        setStage("pending");
+      }
+    } catch (err: unknown) {
+      const msg =
+        (err as { message?: string })?.message ||
+        "Không thể khởi tạo giao dịch thanh toán.";
+      setErrorMsg(msg);
+      setStage("idle");
+    }
+  };
+
+  const handleNotifyPaid = async () => {
+    if (!payment) return;
+    setErrorMsg(null);
+    setStage("confirming");
+
+    if (pollTimerRef.current !== null) {
+      window.clearInterval(pollTimerRef.current);
+      pollTimerRef.current = null;
+    }
+
+    try {
+      const notifyResult = await notifyPaymentPaid(payment.orderId);
+      if (notifyResult.status === "SUCCESS") {
+        setStage("success");
+        return;
+      }
+
+      let attempts = 0;
+      pollTimerRef.current = window.setInterval(async () => {
+        attempts += 1;
+        try {
+          const statusRes = await getPaymentStatus(payment.orderId);
+          if (statusRes.status === "SUCCESS") {
+            if (pollTimerRef.current !== null) {
+              window.clearInterval(pollTimerRef.current);
+              pollTimerRef.current = null;
+            }
+            setStage("success");
+          } else if (
+            statusRes.status === "FAILED" ||
+            statusRes.status === "EXPIRED" ||
+            statusRes.status === "CANCELLED"
+          ) {
+            if (pollTimerRef.current !== null) {
+              window.clearInterval(pollTimerRef.current);
+              pollTimerRef.current = null;
+            }
+            setErrorMsg(
+              statusRes.status === "EXPIRED"
+                ? "Đơn hàng đã hết thời hạn thanh toán. Vui lòng đặt vé lại."
+                : "Giao dịch thanh toán không thành công.",
+            );
+            setStage("pending");
+          } else if (attempts >= 15) {
+            if (pollTimerRef.current !== null) {
+              window.clearInterval(pollTimerRef.current);
+              pollTimerRef.current = null;
+            }
+            setErrorMsg("Hết thời gian chờ xác nhận. Vui lòng nhấn kiểm tra lại.");
+            setStage("pending");
+          }
+        } catch (err: unknown) {
+          if (pollTimerRef.current !== null) {
+            window.clearInterval(pollTimerRef.current);
+            pollTimerRef.current = null;
+          }
+          setErrorMsg(
+            (err as { message?: string })?.message ||
+              "Lỗi khi kiểm tra trạng thái thanh toán.",
+          );
+          setStage("pending");
+        }
+      }, 2000);
+    } catch (err: unknown) {
+      setErrorMsg(
+        (err as { message?: string })?.message ||
+          "Không thể xác nhận thanh toán với PaymentGate.",
+      );
+      setStage("pending");
+    }
+  };
+
+  const formatCountdown = (seconds: number): string => {
+    const m = Math.floor(seconds / 60)
+      .toString()
+      .padStart(2, "0");
+    const s = (seconds % 60).toString().padStart(2, "0");
+    return `${m}:${s}`;
+  };
+
+  if (stage === "success") {
     return (
       <div className="max-w-md mx-auto px-4 py-16 text-center space-y-6">
-        <div className="w-16 h-16 rounded-full bg-emerald-500/20 text-emerald-400 mx-auto flex items-center justify-center">
+        <div className="w-16 h-16 rounded-full bg-emerald-500/20 text-emerald-400 mx-auto flex items-center justify-center ring-8 ring-emerald-500/10">
           <CheckCircle2 className="w-10 h-10" />
         </div>
         <div className="space-y-2">
-          <h1 className="text-2xl font-bold text-white">Đặt vé thành công!</h1>
+          <h1 className="text-2xl font-bold text-white">Thanh toán thành công!</h1>
           <p className="text-sm text-slate-400">
-            Mã vé và thông tin xác nhận đã được gửi về email <span className="text-emerald-400 font-medium">{email}</span>
+            Vé của bạn đã được xác nhận và phát hành. Email xác nhận gửi tới{" "}
+            <span className="text-emerald-400 font-medium">{email}</span>
           </p>
         </div>
 
         <div className="bg-[#141922] p-4 rounded-xl border border-slate-800 text-left text-xs space-y-2 text-slate-300">
           <div className="flex justify-between">
+            <span className="text-slate-400">Sự kiện:</span>
+            <span className="font-semibold text-white text-right max-w-[60%]">
+              {event.title}
+            </span>
+          </div>
+          {payment?.bookingId && (
+            <div className="flex justify-between">
+              <span className="text-slate-400">Mã đơn hàng:</span>
+              <span className="font-mono text-emerald-400">{payment.bookingId}</span>
+            </div>
+          )}
+          <div className="flex justify-between">
             <span className="text-slate-400">Hạng vé:</span>
-            <span className="font-semibold text-white">{tierName} (x{quantity})</span>
+            <span className="font-semibold text-white">
+              {tier.name} (x{quantity})
+            </span>
           </div>
           <div className="flex justify-between">
             <span className="text-slate-400">Tổng thanh toán:</span>
-            <span className="font-semibold text-emerald-400">{totalPrice.toLocaleString("vi-VN")}đ</span>
+            <span className="font-semibold text-emerald-400">
+              {totalPrice === 0 ? "Miễn phí" : `${totalPrice.toLocaleString("vi-VN")}đ`}
+            </span>
           </div>
           <div className="flex justify-between">
-            <span className="text-slate-400">Phương thức:</span>
-            <span>{paymentMethod}</span>
+            <span className="text-slate-400">Cổng thanh toán:</span>
+            <span>{paymentMethod} (PaymentGate)</span>
           </div>
         </div>
 
@@ -70,103 +324,284 @@ export const CheckoutPage = () => {
         <span>Quay lại sự kiện</span>
       </button>
 
+      {errorMsg && (
+        <div className="mb-6 p-4 rounded-xl bg-red-500/10 border border-red-500/30 text-red-400 text-xs flex items-center gap-3">
+          <AlertCircle className="w-5 h-5 shrink-0" />
+          <span>{errorMsg}</span>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        {/* Customer & Payment Form */}
+        {/* Left: Form OR QR PaymentGate screen */}
         <div className="lg:col-span-2 space-y-6">
-          <form onSubmit={handlePay} className="space-y-6">
-            {/* Info */}
-            <div className="bg-[#141922] p-6 rounded-2xl border border-slate-800 space-y-4">
-              <h2 className="text-base font-bold text-white">1. Thông tin người nhận vé</h2>
-              <div className="space-y-3">
+          {(stage === "idle" || stage === "creating") && (
+            <form onSubmit={handleCreatePayment} className="space-y-6">
+              {/* Info */}
+              <div className="bg-[#141922] p-6 rounded-2xl border border-slate-800 space-y-4">
+                <h2 className="text-base font-bold text-white">
+                  1. Thông tin người nhận vé
+                </h2>
+                <div className="space-y-3">
+                  <div>
+                    <label
+                      htmlFor="checkout-fullname"
+                      className="block text-xs text-slate-400 mb-1"
+                    >
+                      Họ và tên
+                    </label>
+                    <input
+                      id="checkout-fullname"
+                      type="text"
+                      value={fullName}
+                      onChange={(e) => setFullName(e.target.value)}
+                      required
+                      placeholder="Nhập họ và tên người nhận vé"
+                      className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3.5 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label
+                        htmlFor="checkout-email"
+                        className="block text-xs text-slate-400 mb-1"
+                      >
+                        Email nhận vé
+                      </label>
+                      <input
+                        id="checkout-email"
+                        type="email"
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        required
+                        placeholder="email@domain.com"
+                        className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3.5 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="checkout-phone"
+                        className="block text-xs text-slate-400 mb-1"
+                      >
+                        Số điện thoại
+                      </label>
+                      <input
+                        id="checkout-phone"
+                        type="tel"
+                        value={phone}
+                        onChange={(e) => setPhone(e.target.value)}
+                        required
+                        placeholder="09xxxxxxxx"
+                        className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3.5 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Payment Method */}
+              <div className="bg-[#141922] p-6 rounded-2xl border border-slate-800 space-y-4">
+                <h2 className="text-base font-bold text-white">
+                  2. Phương thức thanh toán (PaymentGate VietQR)
+                </h2>
+                <div className="grid grid-cols-3 gap-3">
+                  {(["VNPAY", "MOMO", "BANK"] as const).map((method) => (
+                    <div
+                      key={method}
+                      onClick={() => setPaymentMethod(method)}
+                      className={`p-3.5 rounded-xl border text-center cursor-pointer transition-all ${
+                        paymentMethod === method
+                          ? "border-emerald-500 bg-emerald-500/10 text-white font-bold"
+                          : "border-slate-800 bg-slate-900/60 text-slate-400 hover:border-slate-700"
+                      }`}
+                    >
+                      <CreditCard className="w-5 h-5 mx-auto mb-1.5 opacity-80" />
+                      <span className="text-xs">{method}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={stage === "creating"}
+                className="w-full py-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-slate-950 font-bold text-sm transition-all shadow-lg shadow-emerald-500/20 flex items-center justify-center gap-2"
+              >
+                {stage === "creating" ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Đang giữ vé & tạo mã thanh toán...</span>
+                  </>
+                ) : (
+                  <span>
+                    {totalPrice === 0
+                      ? "Xác nhận nhận vé miễn phí"
+                      : `Tạo mã QR thanh toán ${totalPrice.toLocaleString("vi-VN")}đ`}
+                  </span>
+                )}
+              </button>
+            </form>
+          )}
+
+          {(stage === "pending" || stage === "confirming") && payment && (
+            <div className="bg-[#141922] p-6 rounded-2xl border border-slate-800 space-y-6">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-4">
                 <div>
-                  <label htmlFor="checkout-fullname" className="block text-xs text-slate-400 mb-1">Họ và tên</label>
-                  <input
-                    id="checkout-fullname"
-                    type="text"
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
-                    required
-                    className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3.5 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
+                  <h2 className="text-base font-bold text-white flex items-center gap-2">
+                    <QrCode className="w-5 h-5 text-emerald-400" />
+                    Quét mã VietQR để thanh toán
+                  </h2>
+                  <p className="text-xs text-slate-400 mt-1">
+                    Mã giao dịch PaymentGate:{" "}
+                    <span className="font-mono text-emerald-400">{payment.buildId}</span>
+                  </p>
+                </div>
+                {remainingSeconds !== null && (
+                  <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs font-semibold">
+                    <Clock className="w-3.5 h-3.5" />
+                    <span>Giữ vé: {formatCountdown(remainingSeconds)}</span>
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-center">
+                {/* VietQR Code */}
+                <div className="flex flex-col items-center bg-white rounded-2xl p-4">
+                  <img
+                    src={payment.qrUrl}
+                    alt="VietQR Code"
+                    className="w-56 h-56 object-contain rounded-xl"
                   />
+                  <p className="text-slate-600 text-xs mt-2 font-medium text-center">
+                    Quét mã QR bằng ứng dụng ngân hàng
+                  </p>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label htmlFor="checkout-email" className="block text-xs text-slate-400 mb-1">Email nhận vé</label>
-                    <input
-                      id="checkout-email"
-                      type="email"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      required
-                      className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3.5 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
-                    />
+
+                {/* Bank Info */}
+                <div className="space-y-3 text-xs">
+                  <div className="p-3 rounded-xl bg-slate-900/80 border border-slate-800 flex items-center justify-between">
+                    <span className="text-slate-400">Ngân hàng</span>
+                    <span className="font-bold text-emerald-400">{payment.bankId}</span>
                   </div>
-                  <div>
-                    <label htmlFor="checkout-phone" className="block text-xs text-slate-400 mb-1">Số điện thoại</label>
-                    <input
-                      id="checkout-phone"
-                      type="tel"
-                      value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
-                      required
-                      className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3.5 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
-                    />
+
+                  <div className="p-3 rounded-xl bg-slate-900/80 border border-slate-800 flex items-center justify-between gap-2">
+                    <span className="text-slate-400">Số tài khoản</span>
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono font-bold text-white">
+                        {payment.accountNumber}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleCopy("account", payment.accountNumber)}
+                        className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300"
+                        title="Sao chép số tài khoản"
+                      >
+                        {copiedField === "account" ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-400" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-slate-900/80 border border-slate-800 flex items-center justify-between gap-2">
+                    <span className="text-slate-400">Chủ tài khoản</span>
+                    <span className="font-semibold text-white text-right">
+                      {payment.accountName}
+                    </span>
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-slate-900/80 border border-slate-800 flex items-center justify-between gap-2">
+                    <span className="text-slate-400">Nội dung CK</span>
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-slate-200 truncate max-w-[140px]">
+                        Thanh toán {payment.bookingId}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleCopy("info", `Thanh toán ${payment.bookingId}`)
+                        }
+                        className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300"
+                        title="Sao chép nội dung"
+                      >
+                        {copiedField === "info" ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-400" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-between">
+                    <span className="text-slate-300">Số tiền</span>
+                    <span className="font-extrabold text-sm text-emerald-400">
+                      {payment.amount.toLocaleString("vi-VN")} VNĐ
+                    </span>
                   </div>
                 </div>
               </div>
-            </div>
 
-            {/* Payment Method */}
-            <div className="bg-[#141922] p-6 rounded-2xl border border-slate-800 space-y-4">
-              <h2 className="text-base font-bold text-white">2. Phương thức thanh toán</h2>
-              <div className="grid grid-cols-3 gap-3">
-                {(["VNPAY", "MOMO", "BANK"] as const).map((method) => (
-                  <div
-                    key={method}
-                    onClick={() => setPaymentMethod(method)}
-                    className={`p-3.5 rounded-xl border text-center cursor-pointer transition-all ${
-                      paymentMethod === method
-                        ? "border-emerald-500 bg-emerald-500/10 text-white font-bold"
-                        : "border-slate-800 bg-slate-900/60 text-slate-400 hover:border-slate-700"
-                    }`}
-                  >
-                    <CreditCard className="w-5 h-5 mx-auto mb-1.5 opacity-80" />
-                    <span className="text-xs">{method}</span>
-                  </div>
-                ))}
-              </div>
+              {stage === "pending" ? (
+                <button
+                  type="button"
+                  onClick={handleNotifyPaid}
+                  className="w-full py-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm transition-all shadow-lg shadow-emerald-500/20"
+                >
+                  Tôi đã quét mã và thanh toán xong
+                </button>
+              ) : (
+                <div className="flex items-center justify-center gap-3 py-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-sm font-medium">
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Đang xác nhận giao dịch từ PaymentGate...</span>
+                </div>
+              )}
             </div>
-
-            <button
-              type="submit"
-              className="w-full py-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm transition-all shadow-lg shadow-emerald-500/20"
-            >
-              Xác nhận & Thanh toán {totalPrice.toLocaleString("vi-VN")}đ
-            </button>
-          </form>
+          )}
         </div>
 
         {/* Order Summary */}
         <div className="space-y-4">
-          <div className="bg-[#141922] p-6 rounded-2xl border border-slate-800 space-y-4">
-            <h2 className="text-sm font-bold text-white uppercase tracking-wider">Tóm tắt đơn hàng</h2>
+          <div className="bg-[#141922] p-6 rounded-2xl border border-slate-800 space-y-4 sticky top-24">
+            <h2 className="text-sm font-bold text-white uppercase tracking-wider">
+              Tóm tắt đơn hàng
+            </h2>
             <div className="space-y-2 text-xs text-slate-300">
-              <div className="flex justify-between">
-                <span>Hạng vé:</span>
-                <span className="font-semibold text-white">{tierName}</span>
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-400 shrink-0">Sự kiện:</span>
+                <span className="font-semibold text-white text-right">
+                  {event.title}
+                </span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-400 shrink-0">Hạng vé:</span>
+                <span className="font-semibold text-white text-right">{tier.name}</span>
               </div>
               <div className="flex justify-between">
-                <span>Số lượng:</span>
+                <span className="text-slate-400">Số lượng:</span>
                 <span className="font-semibold text-white">{quantity} vé</span>
               </div>
+              {payment?.bookingId && (
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-400 shrink-0">Mã đơn:</span>
+                  <span className="font-mono text-emerald-400 truncate">
+                    {payment.bookingId}
+                  </span>
+                </div>
+              )}
               <div className="border-t border-slate-800 pt-3 flex justify-between items-center text-sm font-bold">
                 <span className="text-white">Tổng cộng:</span>
-                <span className="text-emerald-400">{totalPrice.toLocaleString("vi-VN")}đ</span>
+                <span className="text-emerald-400">
+                  {totalPrice === 0
+                    ? "Miễn phí"
+                    : `${totalPrice.toLocaleString("vi-VN")}đ`}
+                </span>
               </div>
             </div>
             <div className="flex items-center gap-1.5 text-[11px] text-slate-500 pt-2 border-t border-slate-800">
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
-              <span>Giao dịch an toàn và bảo mật 100%</span>
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+              <span>Xác thực HMAC-SHA256 & bảo mật giao dịch</span>
             </div>
           </div>
         </div>
