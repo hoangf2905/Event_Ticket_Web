@@ -1,8 +1,11 @@
 using System.Text.Json;
 using System.Threading.RateLimiting;
+using EventGO.API.Health;
 using EventGO.Application.Authentication;
 using EventGO.Infrastructure;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.OpenApi;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -42,6 +45,8 @@ builder.Services.AddSwaggerGen(options =>
 });
 
 builder.Services.AddInfrastructure(builder.Configuration);
+builder.Services.AddHealthChecks()
+    .AddCheck<DatabaseHealthCheck>("database");
 builder.Services.AddAuthorization(options =>
 {
     // Mặc định mọi endpoint yêu cầu đăng nhập, kể cả controller mới
@@ -120,6 +125,25 @@ app.UseAuthorization();
 
 app.MapControllers();
 
+app.MapHealthChecks("/api/health", new HealthCheckOptions
+{
+    ResponseWriter = WriteHealthResponseAsync
+}).AllowAnonymous();
+
 app.Run();
+
+static Task WriteHealthResponseAsync(HttpContext context, HealthReport report)
+{
+    var payload = new
+    {
+        service = "EventGO API",
+        status = report.Status.ToString(),
+        checks = report.Entries.ToDictionary(
+            entry => entry.Key,
+            entry => entry.Value.Status.ToString())
+    };
+
+    return context.Response.WriteAsJsonAsync(payload, context.RequestAborted);
+}
 
 public partial class Program;
