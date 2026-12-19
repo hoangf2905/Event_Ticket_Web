@@ -134,10 +134,10 @@ export const CreateEventPage = () => {
       .catch(() => {
         // Fallback default categories if server offline
         setCategories([
-          { id: "am-nhac", name: "Âm nhạc", slug: "am-nhac" },
-          { id: "the-thao", name: "Thể thao", slug: "the-thao" },
-          { id: "hoi-thao", name: "Hội thảo", slug: "hoi-thao" },
-          { id: "nghe-thuat", name: "Sân khấu & Nghệ thuật", slug: "san-khau" },
+          { id: "am-nhac", name: "Âm nhạc", slug: "am-nhac", description: "", isActive: true },
+          { id: "the-thao", name: "Thể thao", slug: "the-thao", description: "", isActive: true },
+          { id: "hoi-thao", name: "Hội thảo", slug: "hoi-thao", description: "", isActive: true },
+          { id: "nghe-thuat", name: "Sân khấu & Nghệ thuật", slug: "san-khau", description: "", isActive: true },
         ]);
       })
       .finally(() => setLoadingCategories(false));
