@@ -13,6 +13,7 @@ interface AuthState {
   isAuthenticated: boolean;
   login: (user: User, token: string, refreshToken?: string) => void;
   setTokens: (token: string, refreshToken?: string) => void;
+  updateUser: (updates: Partial<User>) => void;
   logout: () => void;
 }
 
@@ -103,6 +104,15 @@ export const useAuthStore = create<AuthState>((set) => {
       } else {
         set({ token });
       }
+    },
+
+    updateUser: (updates: Partial<User>) => {
+      set((state) => {
+        if (!state.user) return state;
+        const updatedUser: User = { ...state.user, ...updates };
+        localStorage.setItem(USER_KEY, JSON.stringify(updatedUser));
+        return { user: updatedUser };
+      });
     },
 
     logout: () => {

@@ -1,5 +1,8 @@
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { toast } from "sonner";
 import {
   User,
   Mail,
@@ -13,34 +16,197 @@ import {
   ArrowRight,
   ShieldCheck,
   Calendar,
+  Lock,
+  Eye,
+  EyeOff,
+  Loader2,
+  AlertCircle,
+  Save,
+  KeyRound,
 } from "lucide-react";
 import { useAuthStore } from "../../stores/useAuthStore";
+import { updateProfile, changePassword } from "../../services/authService";
+import {
+  updateProfileSchema,
+  changePasswordSchema,
+  getPasswordChecks,
+  type UpdateProfileFormValues,
+  type ChangePasswordFormValues,
+} from "../../schemas/authSchemas";
 
 export const AccountPage = () => {
-  const { user, logout } = useAuthStore();
+  const { user, updateUser, logout } = useAuthStore();
   const navigate = useNavigate();
+  const isRedirectingRef = useRef(false);
+
+  const [profileError, setProfileError] = useState<string | null>(null);
+  const [profileSuccess, setProfileSuccess] = useState<string | null>(null);
+
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [showPasswords, setShowPasswords] = useState({
+    current: false,
+    next: false,
+    confirm: false,
+  });
+
+  const {
+    register: registerProfile,
+    handleSubmit: handleProfileSubmit,
+    reset: resetProfile,
+    formState: {
+      errors: profileErrors,
+      isDirty: isProfileDirty,
+      isSubmitting: isProfileSubmitting,
+    },
+  } = useForm<UpdateProfileFormValues>({
+    resolver: zodResolver(updateProfileSchema),
+    mode: "onTouched",
+    defaultValues: {
+      fullName: user?.fullName ?? "",
+      phoneNumber: user?.phoneNumber ?? "",
+    },
+  });
+
+  const {
+    register: registerPassword,
+    handleSubmit: handlePasswordSubmit,
+    watch: watchPassword,
+    reset: resetPassword,
+    formState: {
+      errors: passwordErrors,
+      isSubmitting: isPasswordSubmitting,
+    },
+  } = useForm<ChangePasswordFormValues>({
+    resolver: zodResolver(changePasswordSchema),
+    mode: "onTouched",
+    defaultValues: {
+      currentPassword: "",
+      newPassword: "",
+      confirmPassword: "",
+    },
+  });
+
+  const newPasswordValue = watchPassword("newPassword");
+  const confirmPasswordValue = watchPassword("confirmPassword");
+  const passwordChecks = getPasswordChecks(
+    newPasswordValue ?? "",
+    confirmPasswordValue ?? "",
+  );
 
   useEffect(() => {
-    if (!user) {
+    if (!user && !isRedirectingRef.current) {
       navigate("/login");
     }
   }, [user, navigate]);
+
+  useEffect(() => {
+    if (user) {
+      resetProfile({
+        fullName: user.fullName ?? "",
+        phoneNumber: user.phoneNumber ?? "",
+      });
+    }
+  }, [user, resetProfile]);
 
   if (!user) {
     return null;
   }
 
   const handleLogout = () => {
+    isRedirectingRef.current = true;
     logout();
     navigate("/");
+  };
+
+  const onUpdateProfile = async (values: UpdateProfileFormValues) => {
+    setProfileError(null);
+    setProfileSuccess(null);
+    try {
+      const updated = await updateProfile({
+        fullName: values.fullName,
+        phoneNumber: values.phoneNumber,
+      });
+      updateUser({
+        fullName: updated.fullName,
+        phoneNumber: updated.phoneNumber ?? undefined,
+      });
+      resetProfile({
+        fullName: updated.fullName,
+        phoneNumber: updated.phoneNumber ?? "",
+      });
+      const msg = "Cập nhật thông tin cá nhân thành công.";
+      setProfileSuccess(msg);
+      toast.success(msg);
+    } catch (err: unknown) {
+      const msg =
+        (err as { message?: string })?.message ??
+        "Không thể cập nhật thông tin cá nhân.";
+      setProfileError(msg);
+    }
+  };
+
+  const onChangePassword = async (values: ChangePasswordFormValues) => {
+    setPasswordError(null);
+    try {
+      const res = await changePassword({
+        currentPassword: values.currentPassword,
+        newPassword: values.newPassword,
+        confirmPassword: values.confirmPassword,
+      });
+      resetPassword();
+      toast.success(
+        res.message || "Đổi mật khẩu thành công. Vui lòng đăng nhập lại.",
+      );
+      const userEmail = user.email;
+      isRedirectingRef.current = true;
+      logout();
+      navigate("/login", {
+        replace: true,
+        state: { email: userEmail },
+      });
+    } catch (err: unknown) {
+      const msg =
+        (err as { message?: string })?.message ?? "Không thể đổi mật khẩu.";
+      setPasswordError(msg);
+    }
   };
 
   const roleLabel =
     user.role === "Admin"
       ? "Quản trị viên (Platform Admin)"
       : user.role === "Organizer"
-      ? "Ban tổ chức (Organizer)"
-      : "Khách hàng (Customer)";
+        ? "Ban tổ chức (Organizer)"
+        : "Khách hàng (Customer)";
+
+  const passwordFields: {
+    key: "current" | "next" | "confirm";
+    name: keyof ChangePasswordFormValues;
+    label: string;
+    placeholder: string;
+    autoComplete: string;
+  }[] = [
+    {
+      key: "current",
+      name: "currentPassword",
+      label: "Mật khẩu hiện tại",
+      placeholder: "Nhập mật khẩu hiện tại",
+      autoComplete: "current-password",
+    },
+    {
+      key: "next",
+      name: "newPassword",
+      label: "Mật khẩu mới",
+      placeholder: "Nhập mật khẩu mới (tối thiểu 8 ký tự)",
+      autoComplete: "new-password",
+    },
+    {
+      key: "confirm",
+      name: "confirmPassword",
+      label: "Xác nhận mật khẩu mới",
+      placeholder: "Nhập lại mật khẩu mới",
+      autoComplete: "new-password",
+    },
+  ];
 
   return (
     <div className="max-w-5xl mx-auto px-4 py-8">
@@ -53,7 +219,7 @@ export const AccountPage = () => {
           <span>Tài khoản của tôi</span>
         </h1>
         <p className="text-sm text-slate-400 mt-1.5 ml-13">
-          Quản lý thông tin cá nhân, quyền hạn và hoạt động sự kiện của bạn trên EventGO.
+          Quản lý thông tin cá nhân, bảo mật tài khoản và hoạt động sự kiện của bạn trên EventGO.
         </p>
       </div>
 
@@ -97,36 +263,257 @@ export const AccountPage = () => {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mt-6">
         {/* Left Column (2 cols) */}
         <div className="lg:col-span-2 space-y-6">
-          {/* Personal Information */}
+          {/* Personal Information Form */}
           <section className="bg-slate-900/60 border border-slate-800 rounded-2xl p-6 backdrop-blur">
             <h3 className="text-base font-bold text-white flex items-center gap-2 mb-4">
               <User className="w-4 h-4 text-emerald-400" />
               <span>Thông tin cá nhân</span>
             </h3>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="bg-slate-950/40 border border-slate-800/80 rounded-xl p-3.5">
-                <p className="text-xs text-slate-400 font-medium">Họ và tên</p>
-                <p className="text-sm font-semibold text-white mt-1">{user.fullName}</p>
+            <form
+              onSubmit={handleProfileSubmit(onUpdateProfile)}
+              className="space-y-4"
+              noValidate
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label
+                    htmlFor="profile-fullName"
+                    className="block text-xs text-slate-400 font-medium mb-1.5"
+                  >
+                    Họ và tên <span className="text-red-400">*</span>
+                  </label>
+                  <div className="relative">
+                    <User className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      id="profile-fullName"
+                      type="text"
+                      {...registerProfile("fullName")}
+                      placeholder="Nhập họ và tên"
+                      className="w-full bg-slate-950/60 border border-slate-800 rounded-xl pl-9 pr-3 py-2.5 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:border-emerald-500"
+                    />
+                  </div>
+                  {profileErrors.fullName && (
+                    <p className="text-xs text-red-400 mt-1">
+                      {profileErrors.fullName.message}
+                    </p>
+                  )}
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="profile-phoneNumber"
+                    className="block text-xs text-slate-400 font-medium mb-1.5"
+                  >
+                    Số điện thoại
+                  </label>
+                  <div className="relative">
+                    <Phone className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      id="profile-phoneNumber"
+                      type="tel"
+                      {...registerProfile("phoneNumber")}
+                      placeholder="Nhập số điện thoại"
+                      className="w-full bg-slate-950/60 border border-slate-800 rounded-xl pl-9 pr-3 py-2.5 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:border-emerald-500"
+                    />
+                  </div>
+                  {profileErrors.phoneNumber && (
+                    <p className="text-xs text-red-400 mt-1">
+                      {profileErrors.phoneNumber.message}
+                    </p>
+                  )}
+                </div>
+
+                <div className="bg-slate-950/40 border border-slate-800/80 rounded-xl p-3.5">
+                  <p className="text-xs text-slate-400 font-medium">Email đăng nhập</p>
+                  <p className="text-sm font-semibold text-slate-300 mt-1 truncate">
+                    {user.email}
+                  </p>
+                </div>
+
+                <div className="bg-slate-950/40 border border-slate-800/80 rounded-xl p-3.5">
+                  <p className="text-xs text-slate-400 font-medium">Vai trò hệ thống</p>
+                  <p className="text-sm font-semibold text-emerald-400 mt-1">
+                    {roleLabel}
+                  </p>
+                </div>
               </div>
 
-              <div className="bg-slate-950/40 border border-slate-800/80 rounded-xl p-3.5">
-                <p className="text-xs text-slate-400 font-medium">Email đăng nhập</p>
-                <p className="text-sm font-semibold text-white mt-1 truncate">{user.email}</p>
-              </div>
+              {profileError && (
+                <div className="flex items-start gap-2 p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-400 whitespace-pre-line">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{profileError}</span>
+                </div>
+              )}
 
-              <div className="bg-slate-950/40 border border-slate-800/80 rounded-xl p-3.5">
-                <p className="text-xs text-slate-400 font-medium">Số điện thoại</p>
-                <p className="text-sm font-semibold text-slate-300 mt-1">
-                  {user.phoneNumber || "Chưa cập nhật"}
-                </p>
-              </div>
+              {profileSuccess && (
+                <div className="flex items-center gap-2 p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-xs text-emerald-400">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <span>{profileSuccess}</span>
+                </div>
+              )}
 
-              <div className="bg-slate-950/40 border border-slate-800/80 rounded-xl p-3.5">
-                <p className="text-xs text-slate-400 font-medium">Vai trò hệ thống</p>
-                <p className="text-sm font-semibold text-emerald-400 mt-1">{roleLabel}</p>
+              <div className="flex items-center justify-end gap-2 pt-1">
+                {isProfileDirty && (
+                  <button
+                    type="button"
+                    disabled={isProfileSubmitting}
+                    onClick={() => {
+                      setProfileError(null);
+                      setProfileSuccess(null);
+                      resetProfile({
+                        fullName: user.fullName ?? "",
+                        phoneNumber: user.phoneNumber ?? "",
+                      });
+                    }}
+                    className="px-4 py-2 rounded-xl text-xs font-medium text-slate-300 bg-slate-800 hover:bg-slate-700 transition-colors disabled:opacity-50"
+                  >
+                    Hủy thay đổi
+                  </button>
+                )}
+                <button
+                  type="submit"
+                  disabled={!isProfileDirty || isProfileSubmitting}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {isProfileSubmitting ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Save className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    {isProfileSubmitting ? "Đang lưu…" : "Lưu thông tin"}
+                  </span>
+                </button>
               </div>
+            </form>
+          </section>
+
+          {/* Change Password Form */}
+          <section className="bg-slate-900/60 border border-slate-800 rounded-2xl p-6 backdrop-blur">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+              <h3 className="text-base font-bold text-white flex items-center gap-2">
+                <KeyRound className="w-4 h-4 text-emerald-400" />
+                <span>Đổi mật khẩu</span>
+              </h3>
+              <span className="text-[11px] text-slate-400">
+                Tự động đăng xuất sau khi đổi mật khẩu
+              </span>
             </div>
+
+            <form
+              onSubmit={handlePasswordSubmit(onChangePassword)}
+              className="space-y-4"
+              noValidate
+            >
+              <div className="space-y-3.5">
+                {passwordFields.map((field) => {
+                  const isVisible = showPasswords[field.key];
+                  const fieldError = passwordErrors[field.name];
+                  return (
+                    <div key={field.name}>
+                      <label
+                        htmlFor={`pwd-${field.name}`}
+                        className="block text-xs text-slate-400 font-medium mb-1.5"
+                      >
+                        {field.label} <span className="text-red-400">*</span>
+                      </label>
+                      <div className="relative">
+                        <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                        <input
+                          id={`pwd-${field.name}`}
+                          type={isVisible ? "text" : "password"}
+                          autoComplete={field.autoComplete}
+                          placeholder={field.placeholder}
+                          {...registerPassword(field.name)}
+                          className="w-full bg-slate-950/60 border border-slate-800 rounded-xl pl-9 pr-10 py-2.5 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:border-emerald-500"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setShowPasswords((prev) => ({
+                              ...prev,
+                              [field.key]: !prev[field.key],
+                            }))
+                          }
+                          className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300"
+                          title={isVisible ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+                        >
+                          {isVisible ? (
+                            <EyeOff className="w-4 h-4" />
+                          ) : (
+                            <Eye className="w-4 h-4" />
+                          )}
+                        </button>
+                      </div>
+                      {fieldError && (
+                        <p className="text-xs text-red-400 mt-1">
+                          {fieldError.message}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {newPasswordValue && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 p-3 rounded-xl bg-slate-950/40 border border-slate-800/80 text-[11px]">
+                  {[
+                    { ok: passwordChecks.hasMinLength, text: "Ít nhất 8 ký tự" },
+                    {
+                      ok: passwordChecks.hasUpperLower,
+                      text: "Gồm chữ hoa & chữ thường",
+                    },
+                    { ok: passwordChecks.hasNumber, text: "Có ít nhất 1 chữ số" },
+                    {
+                      ok: passwordChecks.hasSpecial,
+                      text: "Có ít nhất 1 ký tự đặc biệt",
+                    },
+                    {
+                      ok: passwordChecks.isMatched,
+                      text: "Mật khẩu xác nhận trùng khớp",
+                    },
+                  ].map((rule) => (
+                    <div
+                      key={rule.text}
+                      className={`flex items-center gap-1.5 ${
+                        rule.ok ? "text-emerald-400" : "text-slate-500"
+                      }`}
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                      <span>{rule.text}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {passwordError && (
+                <div className="flex items-start gap-2 p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-400 whitespace-pre-line">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{passwordError}</span>
+                </div>
+              )}
+
+              <div className="flex items-center justify-between gap-3 pt-1">
+                <p className="text-[11px] text-slate-400">
+                  Vì lý do bảo mật, các phiên đăng nhập cũ sẽ bị hủy sau khi đổi mật khẩu.
+                </p>
+                <button
+                  type="submit"
+                  disabled={isPasswordSubmitting}
+                  className="shrink-0 inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition-colors disabled:opacity-50"
+                >
+                  {isPasswordSubmitting ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <KeyRound className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    {isPasswordSubmitting ? "Đang xử lý…" : "Đổi mật khẩu"}
+                  </span>
+                </button>
+              </div>
+            </form>
           </section>
 
           {/* Quick Actions / Shortcuts */}
