@@ -208,8 +208,28 @@ public sealed class EventsController : ControllerBase
     public Task<IActionResult> Publish(Guid eventId, CancellationToken cancellationToken) =>
         RunAsync(userId => _eventService.PublishAsync(eventId, userId, cancellationToken));
 
+    /// <summary>FR19: Published → Paused. Ẩn khỏi công khai, ngừng nhận đặt vé.</summary>
+    [HttpPost("{eventId:guid}/pause")]
+    [ProducesResponseType(typeof(ManagedEventResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status409Conflict)]
+    public Task<IActionResult> Pause(Guid eventId, CancellationToken cancellationToken) =>
+        RunAsync(userId => _eventService.PauseAsync(eventId, userId, cancellationToken));
+
+    /// <summary>FR19: Paused → Published. Công khai và mở bán lại.</summary>
+    [HttpPost("{eventId:guid}/resume")]
+    [ProducesResponseType(typeof(ManagedEventResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status409Conflict)]
+    public Task<IActionResult> Resume(Guid eventId, CancellationToken cancellationToken) =>
+        RunAsync(userId => _eventService.ResumeAsync(eventId, userId, cancellationToken));
+
     /// <summary>
-    /// Draft/Approved/Published → Cancelled. Bị chặn (409) khi đã có vé
+    /// Draft/Approved/Published/Paused → Cancelled. Bị chặn (409) khi đã có vé
     /// được giữ chỗ/bán vì chưa có chính sách hoàn tiền.
     /// </summary>
     [HttpPost("{eventId:guid}/cancel")]

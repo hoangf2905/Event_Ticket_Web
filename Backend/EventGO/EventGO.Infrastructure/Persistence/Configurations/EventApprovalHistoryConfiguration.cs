@@ -15,11 +15,11 @@ public class EventApprovalHistoryConfiguration
         {
             table.HasCheckConstraint(
                 "CK_EventApprovalHistories_FromStatus",
-                "[FromStatus] IN (0, 1, 2, 3, 4, 5, 6)");
+                "[FromStatus] IN (0, 1, 2, 3, 4, 5, 6, 7, 8)");
 
             table.HasCheckConstraint(
                 "CK_EventApprovalHistories_ToStatus",
-                "[ToStatus] IN (0, 1, 2, 3, 4, 5, 6)");
+                "[ToStatus] IN (0, 1, 2, 3, 4, 5, 6, 7, 8)");
         });
 
         builder.HasKey(x => x.Id);

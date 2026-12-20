@@ -44,7 +44,9 @@ public static class EventStatusTransitions
         [EventStatus.Rejected] = [EventStatus.PendingApproval],
         // Dữ liệu cũ (luồng trước BR01): đã duyệt, chờ BTC xuất bản.
         [EventStatus.Approved] = [EventStatus.Published, EventStatus.Cancelled],
-        [EventStatus.Published] = [EventStatus.Completed, EventStatus.Cancelled]
+        [EventStatus.Published] = [EventStatus.Completed, EventStatus.Cancelled, EventStatus.Paused],
+        // FR19: tạm dừng bán; mở lại, hủy hoặc kết thúc.
+        [EventStatus.Paused] = [EventStatus.Published, EventStatus.Cancelled, EventStatus.Completed]
     };
 
     public static bool CanTransition(EventStatus from, EventStatus to) =>
@@ -325,7 +327,19 @@ public interface IEventService
         Guid currentUserId,
         CancellationToken cancellationToken = default);
 
-    /// <summary>Draft/Approved/Published → Cancelled khi chưa có vé giữ chỗ/bán.</summary>
+    /// <summary>FR19: Published → Paused. Ẩn khỏi công khai, ngừng nhận đặt vé.</summary>
+    Task<EventResult<ManagedEventResponse>> PauseAsync(
+        Guid eventId,
+        Guid currentUserId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>FR19: Paused → Published. Công khai và mở bán lại.</summary>
+    Task<EventResult<ManagedEventResponse>> ResumeAsync(
+        Guid eventId,
+        Guid currentUserId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Draft/Approved/Published/Paused → Cancelled khi chưa có vé giữ chỗ/bán.</summary>
     Task<EventResult<ManagedEventResponse>> CancelAsync(
         Guid eventId,
         Guid currentUserId,

@@ -345,6 +345,54 @@ public sealed class EventService : IEventService
             cancellationToken);
     }
 
+    public Task<EventResult<ManagedEventResponse>> PauseAsync(
+        Guid eventId,
+        Guid currentUserId,
+        CancellationToken cancellationToken = default) =>
+        TransitionAsync(eventId, currentUserId, EventStatus.Paused, "Tạm dừng bán vé.", cancellationToken);
+
+    public Task<EventResult<ManagedEventResponse>> ResumeAsync(
+        Guid eventId,
+        Guid currentUserId,
+        CancellationToken cancellationToken = default) =>
+        TransitionAsync(eventId, currentUserId, EventStatus.Published, "Tiếp tục bán vé.", cancellationToken, requireFrom: EventStatus.Paused);
+
+    /// <summary>
+    /// Đổi trạng thái đơn giản (kiểm tra quyền + luồng). requireFrom chặn
+    /// dùng nhầm, vd. resume không được thay cho publish của sự kiện Approved.
+    /// </summary>
+    private async Task<EventResult<ManagedEventResponse>> TransitionAsync(
+        Guid eventId,
+        Guid currentUserId,
+        EventStatus targetStatus,
+        string note,
+        CancellationToken cancellationToken,
+        EventStatus? requireFrom = null)
+    {
+        var (evt, error) = await LoadForTransitionAsync(
+            eventId,
+            currentUserId,
+            targetStatus,
+            cancellationToken);
+        if (evt is null)
+        {
+            return new(null, error);
+        }
+
+        if (requireFrom is { } from && evt.Status != from)
+        {
+            return new(null, EventError.InvalidStatus);
+        }
+
+        return await ChangeStatusAsync(
+            evt,
+            targetStatus,
+            currentUserId,
+            note,
+            _timeProvider.GetUtcNow(),
+            cancellationToken);
+    }
+
     public async Task<EventResult<ManagedEventResponse>> CancelAsync(
         Guid eventId,
         Guid currentUserId,

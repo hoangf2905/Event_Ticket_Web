@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using EventGO.Application.Authentication;
 using EventGO.Application.Events;
+using EventGO.Application.Reservations;
 using EventGO.Domain.Entities;
 using EventGO.Domain.Enums;
 using EventGO.Infrastructure.Persistence;
@@ -40,11 +41,18 @@ public sealed class EventLifecycleApiTests : IAsyncLifetime
     public async ValueTask InitializeAsync()
     {
         _factory = _baseFactory.WithWebHostBuilder(builder =>
+        {
+            // Cần cho các test đặt vé (POST /api/reservations).
+            builder.UseSetting("Reservation:Duration", "00:10:00");
             builder.ConfigureTestServices(services =>
             {
                 services.RemoveAll<IEventApprovalNotifier>();
                 services.AddSingleton<IEventApprovalNotifier>(_notifier);
-            }));
+                // SQLite không có stored procedure giữ chỗ của SQL Server.
+                services.RemoveAll<IReservationDatabaseOperations>();
+                services.AddScoped<IReservationDatabaseOperations, TestReservationDatabaseOperations>();
+            });
+        });
         _client = _factory.CreateClient();
         await _baseFactory.InitializeDatabaseAsync();
     }
@@ -190,6 +198,93 @@ public sealed class EventLifecycleApiTests : IAsyncLifetime
             history);
     }
 
+    // FR19: BTC tạm dừng thì sự kiện ẩn khỏi công khai và không đặt vé được.
+    [Fact]
+    public async Task Pause_hides_event_and_blocks_reservation()
+    {
+        var org = await CreateOrganizationAsync();
+        var eventId = await SeedEventAsync(org.Id, org.OwnerId, "Đêm nhạc tạm dừng", EventStatus.Published);
+        var (slug, ticketTypeId) = await GetSlugAndTicketTypeAsync(eventId);
+        var (buyerToken, _) = await CreateUserAsync("buyer");
+
+        var paused = await SendAsync(HttpMethod.Post, $"/api/events/{eventId}/pause", org.ManagerToken);
+
+        Assert.Equal(HttpStatusCode.OK, paused.StatusCode);
+        Assert.Equal("Paused", (await ReadJsonAsync(paused)).GetProperty("status").GetString());
+        Assert.Equal(0, (await ReadJsonAsync(await _client.GetAsync("/api/events"))).GetArrayLength());
+        Assert.Equal(HttpStatusCode.NotFound, (await _client.GetAsync($"/api/events/{slug}")).StatusCode);
+        var reserve = await ReserveAsync(buyerToken, eventId, ticketTypeId);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, reserve.StatusCode);
+        Assert.Contains("EVENT_NOT_SALEABLE", await reserve.Content.ReadAsStringAsync());
+
+        // Đang tạm dừng vẫn chỉnh hạng vé được (như khi đã xuất bản).
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(HttpMethod.Patch,
+            $"/api/ticket-types/{ticketTypeId}/status", org.OwnerToken, new { isActive = true })).StatusCode);
+    }
+
+    [Fact]
+    public async Task Resume_republishes_event()
+    {
+        var org = await CreateOrganizationAsync();
+        var eventId = await SeedEventAsync(org.Id, org.OwnerId, "Đêm nhạc mở lại", EventStatus.Published);
+        var (_, ticketTypeId) = await GetSlugAndTicketTypeAsync(eventId);
+        var (buyerToken, _) = await CreateUserAsync("buyer");
+        Assert.Equal(HttpStatusCode.OK,
+            (await SendAsync(HttpMethod.Post, $"/api/events/{eventId}/pause", org.OwnerToken)).StatusCode);
+
+        var resumed = await SendAsync(HttpMethod.Post, $"/api/events/{eventId}/resume", org.OwnerToken);
+
+        Assert.Equal(HttpStatusCode.OK, resumed.StatusCode);
+        Assert.Equal("Published", (await ReadJsonAsync(resumed)).GetProperty("status").GetString());
+        Assert.Equal(1, (await ReadJsonAsync(await _client.GetAsync("/api/events"))).GetArrayLength());
+        Assert.Equal(HttpStatusCode.Created, (await ReserveAsync(buyerToken, eventId, ticketTypeId)).StatusCode);
+
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<EventGoDbContext>();
+        var history = (await db.EventApprovalHistories.Where(x => x.EventId == eventId).ToListAsync())
+            .OrderBy(x => x.CreatedAt)
+            .Select(x => (x.FromStatus, x.ToStatus))
+            .ToList();
+        Assert.Equal(
+            [(EventStatus.Published, EventStatus.Paused), (EventStatus.Paused, EventStatus.Published)],
+            history);
+    }
+
+    [Fact]
+    public async Task Pause_requires_published_and_resume_requires_paused()
+    {
+        var org = await CreateOrganizationAsync();
+        var draftId = await CreateDraftAsync(org);
+        var publishedId = await SeedEventAsync(org.Id, org.OwnerId, "Đang bán", EventStatus.Published);
+
+        await AssertMessageAsync(
+            await SendAsync(HttpMethod.Post, $"/api/events/{draftId}/pause", org.OwnerToken),
+            HttpStatusCode.Conflict);
+        await AssertMessageAsync(
+            await SendAsync(HttpMethod.Post, $"/api/events/{publishedId}/resume", org.OwnerToken),
+            HttpStatusCode.Conflict);
+    }
+
+    [Fact]
+    public async Task Customer_and_staff_cannot_pause()
+    {
+        var org = await CreateOrganizationAsync();
+        var eventId = await SeedEventAsync(org.Id, org.OwnerId, "Đang bán", EventStatus.Published);
+        var (outsiderToken, _) = await CreateUserAsync("outsider");
+
+        // Cùng cách trả lỗi với /cancel: người ngoài 404, Staff 403.
+        Assert.Equal(
+            (await SendAsync(HttpMethod.Post, $"/api/events/{eventId}/cancel", outsiderToken)).StatusCode,
+            (await SendAsync(HttpMethod.Post, $"/api/events/{eventId}/pause", outsiderToken)).StatusCode);
+        await AssertMessageAsync(
+            await SendAsync(HttpMethod.Post, $"/api/events/{eventId}/pause", org.StaffToken),
+            HttpStatusCode.Forbidden);
+
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<EventGoDbContext>();
+        Assert.Equal(EventStatus.Published, (await db.Events.SingleAsync(x => x.Id == eventId)).Status);
+    }
+
     // Duyệt là xuất bản ngay, nên phải còn loại vé đang mở như khi xuất bản.
     [Fact]
     public async Task Approve_without_active_ticket_type_returns_400_and_stays_pending()
@@ -313,7 +408,7 @@ public sealed class EventLifecycleApiTests : IAsyncLifetime
         Assert.Equal(eventId, Assert.Single(drafts.EnumerateArray()).GetProperty("id").GetGuid());
 
         await AssertMessageAsync(
-            await SendAsync(HttpMethod.Get, $"/api/organizations/{org.Id}/events?status=Paused", org.OwnerToken),
+            await SendAsync(HttpMethod.Get, $"/api/organizations/{org.Id}/events?status=Archived", org.OwnerToken),
             HttpStatusCode.BadRequest,
             withErrors: true);
     }
@@ -493,6 +588,30 @@ public sealed class EventLifecycleApiTests : IAsyncLifetime
         var ownerId = await dbContext.Users.Where(x => x.Email == ownerEmail).Select(x => x.Id).SingleAsync();
 
         return new(organizationId, ownerId, ownerToken, managerToken, staffToken);
+    }
+
+    private async Task<(string Slug, Guid TicketTypeId)> GetSlugAndTicketTypeAsync(Guid eventId)
+    {
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<EventGoDbContext>();
+        var slug = await db.Events.Where(x => x.Id == eventId).Select(x => x.Slug).SingleAsync();
+        var ticketTypeId = await db.TicketTypes.Where(x => x.EventId == eventId).Select(x => x.Id).FirstAsync();
+        return (slug, ticketTypeId);
+    }
+
+    private async Task<HttpResponseMessage> ReserveAsync(string token, Guid eventId, Guid ticketTypeId)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/reservations")
+        {
+            Content = JsonContent.Create(new
+            {
+                eventId,
+                items = new[] { new { ticketTypeId, quantity = 1 } }
+            })
+        };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString("N"));
+        return await _client.SendAsync(request);
     }
 
     private async Task<Guid> CreateDraftAsync(TestOrganization org)
