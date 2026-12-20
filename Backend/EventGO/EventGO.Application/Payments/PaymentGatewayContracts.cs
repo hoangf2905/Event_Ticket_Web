@@ -97,7 +97,9 @@ public enum PaymentOperationError
     GatewayUnavailable,
     GatewayRejected,
     InvalidSignature,
-    Conflict
+    Conflict,
+    // Sự kiện không còn ở trạng thái Đã xuất bản: không mở giao dịch thanh toán mới.
+    EventNotSaleable
 }
 
 public sealed record PaymentOperationResult<T>(

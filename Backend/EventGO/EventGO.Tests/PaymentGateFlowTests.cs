@@ -259,6 +259,104 @@ public sealed class PaymentGateFlowTests : IAsyncLifetime
         Assert.Equal(beforeCalls, _gatewayClient.CreateCalls);
     }
 
+    // UC07 ngoại lệ 5, BR01, FR19: sự kiện tạm dừng, bị ẩn, chờ duyệt lại hay đã hủy
+    // thì từ chối tạo đơn, kể cả từ giữ chỗ tạo lúc còn mở bán.
+    [Theory]
+    [InlineData(EventStatus.Paused)]
+    [InlineData(EventStatus.Hidden)]
+    [InlineData(EventStatus.PendingApproval)]
+    [InlineData(EventStatus.Cancelled)]
+    public async Task Order_cannot_be_created_after_event_stops_selling(EventStatus status)
+    {
+        var (token, userId) = await CreateUserAsync("buyer");
+        var (eventId, ticketTypeId) = await SeedPublishedEventAsync(userId, price: 100_000m, quantity: 10);
+        var reserve = await SendJsonAsync(
+            HttpMethod.Post,
+            "/api/reservations",
+            token,
+            new { eventId, items = new[] { new { ticketTypeId, quantity = 1 } } },
+            idempotencyKey: Guid.NewGuid().ToString("N"));
+        Assert.Equal(HttpStatusCode.Created, reserve.StatusCode);
+        var reservationId = (await reserve.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        await SetEventStatusAsync(eventId, status);
+
+        var order = await SendJsonAsync(
+            HttpMethod.Post,
+            "/api/orders",
+            token,
+            new
+            {
+                reservationId,
+                customerName = "Buyer",
+                customerEmail = "buyer@example.com",
+                customerPhone = "0901234567"
+            });
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, order.StatusCode);
+        Assert.Equal("EVENT_NOT_SALEABLE",
+            (await order.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetProperty("code").GetString());
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<EventGoDbContext>();
+        Assert.False(await db.Orders.AnyAsync(x => x.EventId == eventId));
+    }
+
+    // BR01, FR19: ngừng bán thì không mở giao dịch thanh toán mới cho đơn đang chờ.
+    [Theory]
+    [InlineData(EventStatus.Paused)]
+    [InlineData(EventStatus.Hidden)]
+    [InlineData(EventStatus.PendingApproval)]
+    [InlineData(EventStatus.Cancelled)]
+    public async Task Payment_cannot_be_started_after_event_stops_selling(EventStatus status)
+    {
+        var (token, userId) = await CreateUserAsync("buyer");
+        var (eventId, ticketTypeId) = await SeedPublishedEventAsync(userId, price: 100_000m, quantity: 10);
+        var orderId = await CreateOrderAsync(token, eventId, ticketTypeId, 1);
+        await SetEventStatusAsync(eventId, status);
+
+        var created = await SendJsonAsync(
+            HttpMethod.Post,
+            "/api/payments/create",
+            token,
+            new { orderId, paymentMethod = "VNPAY" });
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, created.StatusCode);
+        Assert.Equal("Sự kiện đang tạm dừng bán vé hoặc không còn mở bán, không thể thanh toán.",
+            (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("message").GetString());
+        Assert.Equal(0, _gatewayClient.CreateCalls);
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<EventGoDbContext>();
+        Assert.False(await db.Payments.AnyAsync(x => x.OrderId == orderId));
+    }
+
+    // UC08 luồng 4A, BR02: tiền đã chuyển trước khi tạm dừng thì callback vẫn được
+    // xử lý và vé vẫn phát hành.
+    [Fact]
+    public async Task Payment_started_before_pause_still_completes()
+    {
+        var (token, userId) = await CreateUserAsync("buyer");
+        var (eventId, ticketTypeId) = await SeedPublishedEventAsync(userId, price: 100_000m, quantity: 10);
+        var orderId = await CreateOrderAsync(token, eventId, ticketTypeId, 1);
+        Assert.Equal(HttpStatusCode.Created, (await SendJsonAsync(
+            HttpMethod.Post, "/api/payments/create", token, new { orderId, paymentMethod = "VNPAY" })).StatusCode);
+        await SetEventStatusAsync(eventId, EventStatus.Paused);
+
+        var notified = await SendJsonAsync(HttpMethod.Post, "/api/payments/notify-paid", token, new { orderId });
+
+        Assert.Equal(HttpStatusCode.OK, notified.StatusCode);
+        Assert.Equal("SUCCESS", (await notified.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("status").GetString());
+        var tickets = await SendJsonAsync(HttpMethod.Get, "/api/tickets/mine", token);
+        Assert.Equal(1, (await tickets.Content.ReadFromJsonAsync<JsonElement>()).GetArrayLength());
+    }
+
+    private async Task SetEventStatusAsync(Guid eventId, EventStatus status)
+    {
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<EventGoDbContext>();
+        var evt = await db.Events.SingleAsync(x => x.Id == eventId);
+        evt.Status = status;
+        await db.SaveChangesAsync();
+    }
+
     private async Task<Guid> CreateOrderAsync(string token, Guid eventId, Guid ticketTypeId, int quantity)
     {
         var reserve = await SendJsonAsync(

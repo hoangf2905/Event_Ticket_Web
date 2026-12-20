@@ -21,8 +21,11 @@ public enum EventError
     TicketsSold,
     // Sự kiện đã xuất bản: hạng vé chỉ sửa qua API hạng vé (FR23).
     TicketTypesLocked,
-    // FR20, BR10: đã phát sinh đặt vé nên không xóa được, chỉ hủy.
-    HasSales
+    // FR20, BR10: đã có vé bán (hoặc đã thu tiền) nên không xóa được, chỉ hủy.
+    HasSales,
+    // Đang có giữ chỗ/đơn chờ thanh toán: chưa phải vé bán nhưng có thể thành vé bán,
+    // chờ hết thời gian giữ chỗ (UC28) rồi xóa.
+    HasPendingOrders
 }
 
 public sealed record EventResult<T>(
@@ -34,9 +37,13 @@ public sealed record EventResult<T>(
 /// <summary>
 /// Luồng trạng thái sự kiện. Mọi thao tác đổi trạng thái đều kiểm tra ở đây.
 /// <code>
-/// Draft → PendingApproval → Approved → Published → Completed
-///                      ↘ Rejected → (sửa, gửi lại) PendingApproval
-/// Draft/Approved/Published → Cancelled
+/// BR02: Draft → PendingApproval → Published (Admin duyệt) hoặc Rejected
+///       Rejected → (sửa, gửi lại) PendingApproval
+///       Published ⇄ Paused (BTC tạm dừng / tiếp tục, FR19)
+///       Published/Paused → PendingApproval (sửa thông tin quan trọng, FR17)
+///       Published/Paused → Hidden (Admin ẩn, FR67) → chỉ còn Cancelled
+///       mọi trạng thái chưa kết thúc → Cancelled (UC16); Published/Paused → Completed
+/// Approved chỉ còn ở dữ liệu cũ (trước BR01), BTC xuất bản thủ công.
 /// </code>
 /// </summary>
 public static class EventStatusTransitions
@@ -45,8 +52,9 @@ public static class EventStatusTransitions
     {
         [EventStatus.Draft] = [EventStatus.PendingApproval, EventStatus.Cancelled],
         // BR01: Admin duyệt là xuất bản ngay.
-        [EventStatus.PendingApproval] = [EventStatus.Published, EventStatus.Rejected],
-        [EventStatus.Rejected] = [EventStatus.PendingApproval],
+        // UC16, UC14 3E: hủy được mọi sự kiện chưa kết thúc, chưa hủy.
+        [EventStatus.PendingApproval] = [EventStatus.Published, EventStatus.Rejected, EventStatus.Cancelled],
+        [EventStatus.Rejected] = [EventStatus.PendingApproval, EventStatus.Cancelled],
         // Dữ liệu cũ (luồng trước BR01): đã duyệt, chờ BTC xuất bản.
         [EventStatus.Approved] = [EventStatus.Published, EventStatus.Cancelled],
         // FR17: sửa thông tin quan trọng thì quay lại chờ duyệt.
@@ -367,7 +375,7 @@ public interface IEventService
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// FR20, BR10: xóa hẳn sự kiện chưa phát sinh đặt vé (mọi trạng thái).
+    /// FR20, BR10, UC14 3C: xóa hẳn sự kiện chưa có vé bán (trừ sự kiện bị Admin ẩn).
     /// Thành công trả Data = null.
     /// </summary>
     Task<EventResult<ManagedEventResponse>> DeleteAsync(

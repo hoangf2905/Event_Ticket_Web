@@ -75,7 +75,9 @@ public enum OrderError
     ReservationExpired,
     AlreadyCreated,
     CurrencyMismatch,
-    ConcurrencyConflict
+    ConcurrencyConflict,
+    // Sự kiện không còn ở trạng thái Đã xuất bản (tạm dừng, ẩn, hủy, chờ duyệt lại).
+    EventNotSaleable
 }
 
 public sealed record OrderResult(OrderError Error, OrderResponse? Order = null);

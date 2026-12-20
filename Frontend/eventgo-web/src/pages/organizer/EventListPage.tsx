@@ -49,8 +49,11 @@ function getStatusLabel(status: string): string {
   return map[status] ?? status;
 }
 
+// UC16, UC14 3E: hủy được mọi sự kiện chưa kết thúc, chưa hủy.
 const CANCELLABLE_STATUSES = new Set([
   "Draft",
+  "PendingApproval",
+  "Rejected",
   "Approved",
   "Published",
   "Paused",
@@ -61,7 +64,11 @@ function canCancelEvent(status: string): boolean {
   return CANCELLABLE_STATUSES.has(status);
 }
 
-// FR20: server chỉ cho xóa khi chưa có đặt vé (409 nếu đã có).
+// FR20, UC14 3C: server chỉ cho xóa khi chưa có vé bán (409 kèm hướng dẫn nếu đã có).
+// Sự kiện bị Admin ẩn không xóa được (chỉ hủy).
+// FR17: các trạng thái BTC được sửa (khớp server).
+const EDITABLE_STATUSES = new Set(["Draft", "Rejected", "Published", "Paused"]);
+
 const DELETABLE_STATUSES = new Set([
   "Draft",
   "PendingApproval",
@@ -298,7 +305,7 @@ export const EventListPage = () => {
   const handleDelete = (ev: ManagedEventResponse) =>
     runAction(
       ev,
-      `Xóa hẳn sự kiện "${ev.title}"? Chỉ xóa được khi chưa có ai đặt vé. Hành động này không thể hoàn tác.`,
+      `Xóa hẳn sự kiện "${ev.title}"? Chỉ xóa được khi chưa có vé bán; nếu đã có vé, hãy dùng Hủy sự kiện. Hành động này không thể hoàn tác.`,
       () => deleteEvent(ev.id),
       `Đã xóa sự kiện "${ev.title}".`,
     );
@@ -470,7 +477,10 @@ export const EventListPage = () => {
                               <span>Công khai</span>
                             </button>
                           )}
-                          {ev.status === "Published" && (
+                          {/* UC21, BR02: vé đã bán vẫn check-in được khi sự kiện tạm dừng, bị ẩn hay chờ duyệt lại */}
+                          {ev.publishedAt &&
+                            ev.status !== "Cancelled" &&
+                            ev.status !== "Completed" && (
                             <Link
                               to="/organizer/check-in"
                               className="p-1.5 inline-block text-slate-400 hover:text-emerald-400 rounded hover:bg-slate-800"
@@ -479,9 +489,7 @@ export const EventListPage = () => {
                               <QrCode className="w-4 h-4" />
                             </Link>
                           )}
-                          {(ev.status === "Draft" ||
-                            ev.status === "PendingApproval" ||
-                            ev.status === "Rejected") && (
+                          {EDITABLE_STATUSES.has(ev.status) && (
                             <Link
                               to={`/organizer/create-event?editId=${ev.id}`}
                               className="p-1.5 inline-block text-slate-400 hover:text-white rounded hover:bg-slate-800"
@@ -520,7 +528,7 @@ export const EventListPage = () => {
                               onClick={() => handleDelete(ev)}
                               disabled={busyId === ev.id}
                               className="p-1.5 inline-block text-slate-400 hover:text-red-400 rounded hover:bg-slate-800 disabled:opacity-50"
-                              title="Xóa sự kiện (chỉ khi chưa có đặt vé)"
+                              title="Xóa sự kiện (chỉ khi chưa có vé bán)"
                             >
                               <Trash2 className="w-4 h-4" />
                             </button>

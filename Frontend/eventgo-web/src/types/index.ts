@@ -61,7 +61,7 @@ export interface EventResponse {
   coverImageUrl?: string | null;
   startsAt: string;
   endsAt: string;
-  status: string;
+  status: EventStatus;
   createdAt: string;
   publishedAt?: string;
   detailImages?: EventImageResponse[];
@@ -234,7 +234,8 @@ export interface SaveEventRequest {
   endsAt: string;
   coverImageFileId?: string | null;
   detailImages?: EventImageRequest[];
-  ticketTypes: TicketTypeRequest[];
+  /** null khi sửa: giữ nguyên hạng vé (bắt buộc với sự kiện từng xuất bản). */
+  ticketTypes: TicketTypeRequest[] | null;
 }
 
 export interface TicketTypeRequest {

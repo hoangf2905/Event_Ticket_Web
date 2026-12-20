@@ -56,6 +56,18 @@ public sealed class OrderService : IOrderService
             return new(OrderError.AlreadyCreated);
         }
 
+        // UC07 ngoại lệ 5, BR01: chỉ sự kiện Đã xuất bản mới tạo đơn được. Giữ chỗ
+        // tạo lúc còn mở bán không được dùng để mua khi sự kiện đã tạm dừng/ẩn/hủy
+        // hoặc đang chờ duyệt lại; giữ chỗ sẽ tự hết hạn và nhả vé (UC28).
+        var eventStatus = await _dbContext.Events.AsNoTracking()
+            .Where(x => x.Id == reservation.EventId)
+            .Select(x => x.Status)
+            .SingleAsync(cancellationToken);
+        if (eventStatus != EventStatus.Published)
+        {
+            return new(OrderError.EventNotSaleable);
+        }
+
         var reservationItems = await _dbContext.ReservationItems
             .AsNoTracking()
             .Where(x => x.ReservationId == reservation.Id)

@@ -169,7 +169,7 @@ public sealed class EventService : IEventService
         if (request.TicketTypes is not null
             && (evt.Status is EventStatus.Published or EventStatus.Paused
                 || evt.PublishedAt is not null
-                || await HasSalesAsync(evt.Id, cancellationToken)))
+                || await HasAnyBookingAsync(evt.Id, cancellationToken)))
         {
             return new(null, EventError.TicketTypesLocked);
         }
@@ -464,13 +464,36 @@ public sealed class EventService : IEventService
                 return new(null, EventError.InvalidStatus);
             }
 
-            if (await HasSalesAsync(eventId, cancellationToken))
+            var now = _timeProvider.GetUtcNow();
+
+            // FR20, BR10: đã có vé bán (hoặc có thể đã thu tiền) thì chỉ được hủy sự kiện.
+            if (await HasSoldTicketsAsync(eventId, now, cancellationToken))
             {
                 await transaction.RollbackAsync(cancellationToken);
                 return new(null, EventError.HasSales);
             }
 
+            // Giữ chỗ/đơn đang chờ thanh toán có thể thành vé bán (UC08): chờ hết hạn.
+            if (await HasPendingOrdersAsync(eventId, now, cancellationToken))
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                return new(null, EventError.HasPendingOrders);
+            }
+
+            // UC14 3C: chưa có vé bán thì xóa sự kiện, kèm các giữ chỗ/đơn đã hết hạn
+            // hoặc đã hủy mà không có tiền (giao dịch thất bại/đã hủy).
             // Các khóa ngoại đều NoAction: xóa bảng con trước.
+            await _dbContext.Payments
+                .Where(x => _dbContext.Orders.Any(o => o.Id == x.OrderId && o.EventId == eventId))
+                .ExecuteDeleteAsync(cancellationToken);
+            await _dbContext.OrderItems
+                .Where(x => _dbContext.Orders.Any(o => o.Id == x.OrderId && o.EventId == eventId))
+                .ExecuteDeleteAsync(cancellationToken);
+            await _dbContext.Orders.Where(x => x.EventId == eventId).ExecuteDeleteAsync(cancellationToken);
+            await _dbContext.ReservationItems
+                .Where(x => _dbContext.Reservations.Any(r => r.Id == x.ReservationId && r.EventId == eventId))
+                .ExecuteDeleteAsync(cancellationToken);
+            await _dbContext.Reservations.Where(x => x.EventId == eventId).ExecuteDeleteAsync(cancellationToken);
             await _dbContext.EventStaffAssignments.Where(x => x.EventId == eventId).ExecuteDeleteAsync(cancellationToken);
             await _dbContext.SavedEvents.Where(x => x.EventId == eventId).ExecuteDeleteAsync(cancellationToken);
             await _dbContext.EventImages.Where(x => x.EventId == eventId).ExecuteDeleteAsync(cancellationToken);
@@ -483,19 +506,59 @@ public sealed class EventService : IEventService
         }
         catch (Exception exception) when (exception is DbUpdateException or System.Data.Common.DbException)
         {
-            // Giữ chỗ vừa được tạo (vướng khóa ngoại) hoặc xung đột khóa.
+            // Giữ chỗ vừa được tạo (vướng khóa ngoại) hoặc xung đột khóa: thử lại sau.
             await transaction.RollbackAsync(cancellationToken);
-            return new(null, EventError.HasSales);
+            return new(null, EventError.HasPendingOrders);
         }
 
         return new(null, EventError.None);
     }
 
-    private async Task<bool> HasSalesAsync(Guid eventId, CancellationToken cancellationToken) =>
+    /// <summary>Có bất kỳ giữ chỗ/đơn nào (kể cả đã hết hạn) tham chiếu tới hạng vé.</summary>
+    private async Task<bool> HasAnyBookingAsync(Guid eventId, CancellationToken cancellationToken) =>
         await _dbContext.Reservations.AnyAsync(x => x.EventId == eventId, cancellationToken)
         || await _dbContext.Orders.AnyAsync(x => x.EventId == eventId, cancellationToken)
         || await _dbContext.TicketTypes.AnyAsync(
             x => x.EventId == eventId && (x.SoldQuantity > 0 || x.ReservedQuantity > 0),
+            cancellationToken);
+
+    /// <summary>
+    /// Đã có vé bán hoặc đã/có thể đã thu tiền: đơn đã thanh toán/đã hoàn tiền, giao dịch
+    /// thành công/đã hoàn (kể cả "đã thu tiền – chưa cấp vé", UC08 ngoại lệ 2), số đã bán &gt; 0,
+    /// hoặc giao dịch còn mở mà đơn đã quá hạn (tiền có thể về muộn; Admin xử lý ở UC24).
+    /// </summary>
+    private async Task<bool> HasSoldTicketsAsync(
+        Guid eventId, DateTimeOffset now, CancellationToken cancellationToken) =>
+        await _dbContext.Orders.AnyAsync(
+            x => x.EventId == eventId && (x.Status == OrderStatus.Paid || x.Status == OrderStatus.Refunded),
+            cancellationToken)
+        || await _dbContext.Payments.AnyAsync(
+            x => (x.Status == PaymentStatus.Succeeded
+                    || x.Status == PaymentStatus.Refunded
+                    || x.Status == PaymentStatus.Pending)
+                && _dbContext.Orders.Any(o => o.Id == x.OrderId
+                    && o.EventId == eventId
+                    && (x.Status != PaymentStatus.Pending || o.ExpiresAt <= now)),
+            cancellationToken)
+        || await _dbContext.TicketTypes.AnyAsync(
+            x => x.EventId == eventId && x.SoldQuantity > 0,
+            cancellationToken);
+
+    /// <summary>
+    /// Đang trong thời gian giữ chỗ: giữ chỗ còn hiệu lực/chưa được nhả, hoặc đơn chờ
+    /// thanh toán chưa quá hạn (kể cả giao dịch đang mở của đơn đó).
+    /// Hệ thống chưa chuyển đơn sang Expired nên xét theo ExpiresAt.
+    /// </summary>
+    private async Task<bool> HasPendingOrdersAsync(
+        Guid eventId, DateTimeOffset now, CancellationToken cancellationToken) =>
+        await _dbContext.Reservations.AnyAsync(
+            x => x.EventId == eventId && x.Status == ReservationStatus.Active,
+            cancellationToken)
+        || await _dbContext.Orders.AnyAsync(
+            x => x.EventId == eventId && x.Status == OrderStatus.PendingPayment && x.ExpiresAt > now,
+            cancellationToken)
+        || await _dbContext.TicketTypes.AnyAsync(
+            x => x.EventId == eventId && x.ReservedQuantity > 0,
             cancellationToken);
 
     public async Task<EventResult<ManagedEventResponse>> CancelAsync(
@@ -514,6 +577,13 @@ public sealed class EventService : IEventService
             return new(null, error);
         }
 
+        // UC16 ngoại lệ 1: sự kiện đã kết thúc thì từ chối hủy.
+        var now = _timeProvider.GetUtcNow();
+        if (evt.EndsAt <= now)
+        {
+            return new(null, EventError.InvalidStatus);
+        }
+
         // Chưa có chính sách hoàn tiền: không hủy khi đã có vé giữ chỗ/bán.
         var hasCommittedTickets = await _dbContext.TicketTypes.AnyAsync(
             x => x.EventId == evt.Id && (x.SoldQuantity > 0 || x.ReservedQuantity > 0),
@@ -528,7 +598,7 @@ public sealed class EventService : IEventService
             EventStatus.Cancelled,
             currentUserId,
             request.Reason?.Trim() is { Length: > 0 } reason ? reason : "Hủy sự kiện.",
-            _timeProvider.GetUtcNow(),
+            now,
             cancellationToken);
     }
 

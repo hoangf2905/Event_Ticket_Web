@@ -104,6 +104,21 @@ public sealed class PaymentService : IPaymentService
                 Message: "Đơn hàng đã hết thời hạn thanh toán.");
         }
 
+        // BR01, FR19: sự kiện tạm dừng/ẩn/hủy hoặc đang chờ duyệt lại thì ngừng bán,
+        // không mở (hay trả lại) giao dịch thanh toán. Callback của giao dịch đã mở
+        // trước đó vẫn được xử lý (UC08 luồng 4A) vì tiền có thể đã chuyển.
+        var eventStatus = await _dbContext.Events
+            .AsNoTracking()
+            .Where(x => x.Id == order.EventId)
+            .Select(x => x.Status)
+            .SingleAsync(cancellationToken);
+        if (eventStatus != EventStatus.Published)
+        {
+            return new(
+                PaymentOperationError.EventNotSaleable,
+                Message: "Sự kiện đang tạm dừng bán vé hoặc không còn mở bán, không thể thanh toán.");
+        }
+
         // Vé miễn phí (0đ): hoàn tất ngay thông qua PaymentCompletionService mà không cần gọi PaymentGate QR.
         if (order.TotalAmount <= 0)
         {

@@ -13,7 +13,7 @@ Draft ──submit──► PendingApproval ──approve──► Published ◄
   │                  │      └──key-field edit────┘  │
   │                  └──reject──► Rejected ──(edit, submit)──► PendingApproval
   │                                                 └──admin hide──► Hidden
-Draft / Approved / Published / Paused / Hidden ──cancel──► Cancelled
+any status that has not ended or been cancelled ──cancel──► Cancelled (UC16)
 ```
 
 - **BR01:** approving publishes the event right away. `Approved` is kept only
@@ -24,10 +24,23 @@ Draft / Approved / Published / Paused / Hidden ──cancel──► Cancelled
   `PendingApproval` (sales stop, admins are notified as a resubmission). The
   description and images can be edited freely. Tickets already sold stay
   valid and still pass check-in. Re-approval keeps the first `publishedAt`.
-- **FR19:** `Paused` hides the event and stops new reservations; `resume`
-  puts it back on sale.
+  Re-approval always publishes (UC23 step 5), also for an event that was
+  `Paused` before the edit; the organizer can pause it again.
+- **UC14 step 4:** the start time must still be in the future when saving, so
+  an event that has already started can no longer be edited.
+- **FR19, BR01, UC07 exception 5:** only a `Published` event sells. When it is
+  `Paused`, `Hidden`, `Cancelled` or back in `PendingApproval`, new
+  reservations (`422 EVENT_NOT_SALEABLE`), new orders from an earlier hold
+  (`422 EVENT_NOT_SALEABLE`) and new payments (`POST /api/payments/create`,
+  `422`) are refused; those holds expire and release their tickets (UC28). A
+  payment already started before the pause still completes on its callback
+  (UC08 flow 4A), and its tickets are issued. `resume` puts the event back on
+  sale.
 - **FR67:** an admin can hide a `Published` or `Paused` event. The organizer
-  cannot resume, publish or edit it; the only way out is cancel.
+  cannot resume, publish, edit or delete it; the only way out is cancel.
+  Tickets already sold stay valid and still pass check-in (UC21 rejects only
+  cancelled or refunded tickets); invalidating them is part of cancel and
+  refund (UC16).
 
 The table lives in `EventStatusTransitions` (Application layer); every service
 checks it. A disallowed transition returns `409`.
@@ -35,7 +48,7 @@ checks it. A disallowed transition returns `409`.
 | Status | Edit (`PUT`) | Public | Tickets on sale |
 |---|---|---|---|
 | `Draft`, `Rejected` | yes | no (Owner/Manager can preview) | no |
-| `PendingApproval` | no | no | no |
+| `PendingApproval` | no (cancel is allowed) | no | no |
 | `Approved` (old data only) | no | no | no |
 | `Published` | yes; key fields → `PendingApproval`; `ticketTypes` must be `null` | yes | yes |
 | `Paused` | same as `Published` | no | no |
@@ -50,12 +63,27 @@ Policies:
   published or has reservations (for example rejected after a key-field edit),
   returns
   `400 { error: { code: "TICKET_TYPES_LOCKED" }, message }`.
-- **Cancel is blocked (`409`) when any ticket type has reserved or sold
-  tickets**, because there is no refund policy.
-- **Delete (FR20, BR10)** removes the event and all its child rows only when
-  no reservation or order exists for it. Otherwise it returns
-  `409 { error: { code: "EVENT_HAS_SALES" }, message }`; use cancel instead.
-  A `Hidden` event cannot be deleted (`409`), so the hide reason is kept.
+- **Cancel (UC16)** works from every status that has not ended or been
+  cancelled. An event that has ended returns `409` (UC16 exception 1). Until
+  refunds exist (FR21), cancel is also blocked (`409`) while any ticket type
+  has reserved or sold tickets.
+- **Delete (FR20, BR10, UC14 3C)** removes an event that has no sold tickets,
+  together with its child rows and its expired or cancelled holds and orders
+  that were never paid.
+  - Sold tickets or money received or possibly on its way → `409 { error: {
+    code: "EVENT_HAS_SALES" }, message }`; use cancel instead. This covers:
+    - a paid or refunded order;
+    - a succeeded or refunded payment, including "money received, no ticket"
+      from UC08 exception 2;
+    - a payment still pending after its order expired, because money can
+      arrive late and the admin handles it in UC24.
+  - Still inside a hold window → `409 { error: { code:
+    "EVENT_HAS_PENDING_ORDERS" }, message }`; pause sales and retry after the
+    hold expires. This covers an active or not yet released hold, and an order
+    waiting for payment that has not expired.
+  - Orders are never moved to `Expired` yet, so expiry is read from
+    `ExpiresAt`.
+  - A `Hidden` event cannot be deleted (`409`), so the hide reason is kept.
 - **`Completed` has no endpoint or background job yet.** Ended events simply
   drop out of the public list.
 
@@ -70,8 +98,8 @@ Policies:
 | `POST` | `/api/events/{eventId}/publish` | Owner/Manager | `Approved` → `Published` (old data only); `409` from any other status, including `PendingApproval` |
 | `POST` | `/api/events/{eventId}/pause` | Owner/Manager | `Published` → `Paused` |
 | `POST` | `/api/events/{eventId}/resume` | Owner/Manager | `Paused` → `Published` |
-| `DELETE` | `/api/events/{eventId}` | Owner/Manager | `204`; `409 EVENT_HAS_SALES` if anything was reserved or ordered; `409` if `Hidden` |
-| `POST` | `/api/events/{eventId}/cancel` | Owner/Manager | → `Cancelled`; optional body `{ "reason": "..." }` |
+| `DELETE` | `/api/events/{eventId}` | Owner/Manager | `204`; `409 EVENT_HAS_SALES` if tickets were sold or money received; `409 EVENT_HAS_PENDING_ORDERS` while a hold or payment is pending; `409` if `Hidden` |
+| `POST` | `/api/events/{eventId}/cancel` | Owner/Manager | → `Cancelled` from any status not ended or cancelled; optional body `{ "reason": "..." }`; `409` if ended |
 | `GET` | `/api/events` | anyone | `200` published, not ended; filters and paging below |
 | `GET` | `/api/events/{slug}` | anyone | `200` if `Published`; Owner/Manager also see other statuses; else `404` |
 | `GET` | `/api/events/{eventId}` | anyone | Same as by slug; kept for existing clients |

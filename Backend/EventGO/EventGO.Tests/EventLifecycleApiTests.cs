@@ -116,12 +116,10 @@ public sealed class EventLifecycleApiTests : IAsyncLifetime
         Assert.Equal("PendingApproval", (await ReadJsonAsync(submitted)).GetProperty("status").GetString());
         Assert.False(Assert.Single(_notifier.Notifications).IsResubmission);
 
-        // Đang chờ duyệt: không sửa, không hủy, không gửi lại.
+        // Đang chờ duyệt: không sửa, không gửi lại (hủy thì được, UC16 — xem
+        // Pending_or_rejected_event_can_be_cancelled).
         await AssertMessageAsync(
             await SendAsync(HttpMethod.Put, $"/api/events/{eventId}", org.OwnerToken, EventBody("Đổi")),
-            HttpStatusCode.Conflict);
-        await AssertMessageAsync(
-            await SendAsync(HttpMethod.Post, $"/api/events/{eventId}/cancel", org.OwnerToken, new { }),
             HttpStatusCode.Conflict);
         await AssertMessageAsync(
             await SendAsync(HttpMethod.Post, $"/api/events/{eventId}/submit", org.OwnerToken),
@@ -559,11 +557,13 @@ public sealed class EventLifecycleApiTests : IAsyncLifetime
             (await SendAsync(HttpMethod.Delete, $"/api/events/{eventId}", org.OwnerToken)).StatusCode);
     }
 
+    // Giữ chỗ còn hạn chưa phải vé bán (FR20) nhưng có thể thành vé bán bất cứ lúc nào:
+    // chưa xóa được, hướng dẫn tạm dừng bán và chờ hết thời gian giữ chỗ.
     [Fact]
-    public async Task Delete_event_with_reservation_returns_409()
+    public async Task Delete_event_with_active_hold_returns_409_and_asks_to_wait()
     {
         var org = await CreateOrganizationAsync();
-        var eventId = await SeedEventAsync(org.Id, org.OwnerId, "Đã có người đặt", EventStatus.Published);
+        var eventId = await SeedEventAsync(org.Id, org.OwnerId, "Đang có người giữ chỗ", EventStatus.Published);
         var (_, ticketTypeId) = await GetSlugAndTicketTypeAsync(eventId);
         var (buyerToken, _) = await CreateUserAsync("buyer");
         Assert.Equal(HttpStatusCode.Created, (await ReserveAsync(buyerToken, eventId, ticketTypeId)).StatusCode);
@@ -572,13 +572,98 @@ public sealed class EventLifecycleApiTests : IAsyncLifetime
 
         Assert.Equal(HttpStatusCode.Conflict, deleted.StatusCode);
         var json = await ReadJsonAsync(deleted);
-        Assert.Equal("EVENT_HAS_SALES", json.GetProperty("error").GetProperty("code").GetString());
+        Assert.Equal("EVENT_HAS_PENDING_ORDERS", json.GetProperty("error").GetProperty("code").GetString());
         Assert.Equal(
-            "Sự kiện đã phát sinh đặt vé, không thể xóa. Hãy dùng chức năng Hủy sự kiện.",
+            "Đang có khách giữ chỗ hoặc chờ thanh toán. Hãy tạm dừng bán vé và thử lại sau khi hết thời gian giữ chỗ.",
             json.GetProperty("message").GetString());
         await using var scope = _factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<EventGoDbContext>();
         Assert.True(await db.Events.AnyAsync(x => x.Id == eventId));
+    }
+
+    // FR20, BR10: đã có vé bán (hoặc đã thu tiền) thì từ chối và hướng dẫn hủy sự kiện.
+    [Theory]
+    [InlineData(OrderStatus.Paid, PaymentStatus.Succeeded)]
+    [InlineData(OrderStatus.Expired, PaymentStatus.Succeeded)] // UC08 ngoại lệ 2: đã thu tiền – chưa cấp vé
+    [InlineData(OrderStatus.Refunded, PaymentStatus.Refunded)]
+    // Giao dịch đã mở mà đơn quá hạn: tiền có thể về muộn (UC08 ngoại lệ 2), phải giữ hồ sơ.
+    [InlineData(OrderStatus.PendingPayment, PaymentStatus.Pending)]
+    public async Task Delete_event_with_money_received_returns_409_has_sales(OrderStatus orderStatus, PaymentStatus paymentStatus)
+    {
+        var org = await CreateOrganizationAsync();
+        var eventId = await SeedEventAsync(org.Id, org.OwnerId, "Đã bán vé", EventStatus.Published);
+        var (_, ticketTypeId) = await GetSlugAndTicketTypeAsync(eventId);
+        await SeedClosedOrderAsync(eventId, ticketTypeId, org.OwnerId, orderStatus, paymentStatus);
+
+        var deleted = await SendAsync(HttpMethod.Delete, $"/api/events/{eventId}", org.OwnerToken);
+
+        Assert.Equal(HttpStatusCode.Conflict, deleted.StatusCode);
+        var json = await ReadJsonAsync(deleted);
+        Assert.Equal("EVENT_HAS_SALES", json.GetProperty("error").GetProperty("code").GetString());
+        Assert.Equal(
+            "Sự kiện đã có vé bán hoặc giao dịch thanh toán, không thể xóa. Hãy dùng chức năng Hủy sự kiện.",
+            json.GetProperty("message").GetString());
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<EventGoDbContext>();
+        Assert.True(await db.Events.AnyAsync(x => x.Id == eventId));
+    }
+
+    // UC14 3C: chưa có vé bán (chỉ có giữ chỗ/đơn đã hết hạn hoặc đã hủy, không thu tiền)
+    // thì xóa được, kèm các giữ chỗ/đơn đó.
+    [Theory]
+    [InlineData(OrderStatus.Expired, PaymentStatus.Failed)]
+    [InlineData(OrderStatus.Cancelled, PaymentStatus.Cancelled)]
+    // Hệ thống chưa chuyển đơn sang Expired: đơn chờ thanh toán đã quá hạn, giao dịch thất bại.
+    [InlineData(OrderStatus.PendingPayment, PaymentStatus.Failed)]
+    public async Task Delete_event_with_only_closed_unpaid_orders_removes_them(OrderStatus orderStatus, PaymentStatus paymentStatus)
+    {
+        var org = await CreateOrganizationAsync();
+        var eventId = await SeedEventAsync(org.Id, org.OwnerId, "Chưa bán được vé", EventStatus.Published);
+        var (_, ticketTypeId) = await GetSlugAndTicketTypeAsync(eventId);
+        var orderId = await SeedClosedOrderAsync(eventId, ticketTypeId, org.OwnerId, orderStatus, paymentStatus);
+
+        var deleted = await SendAsync(HttpMethod.Delete, $"/api/events/{eventId}", org.OwnerToken);
+
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<EventGoDbContext>();
+        Assert.False(await db.Events.AnyAsync(x => x.Id == eventId));
+        Assert.False(await db.Reservations.AnyAsync(x => x.EventId == eventId));
+        Assert.False(await db.Orders.AnyAsync(x => x.EventId == eventId));
+        Assert.False(await db.OrderItems.AnyAsync(x => x.OrderId == orderId));
+        Assert.False(await db.Payments.AnyAsync(x => x.OrderId == orderId));
+    }
+
+    // UC16: hủy được mọi sự kiện chưa kết thúc và chưa hủy (UC14 3E).
+    [Theory]
+    [InlineData(EventStatus.PendingApproval)]
+    [InlineData(EventStatus.Rejected)]
+    public async Task Pending_or_rejected_event_can_be_cancelled(EventStatus status)
+    {
+        var org = await CreateOrganizationAsync();
+        var eventId = await SeedEventAsync(org.Id, org.OwnerId, "Không tổ chức nữa", status);
+
+        var cancelled = await SendAsync(HttpMethod.Post, $"/api/events/{eventId}/cancel", org.OwnerToken,
+            new { reason = "Đổi kế hoạch." });
+
+        Assert.Equal(HttpStatusCode.OK, cancelled.StatusCode);
+        Assert.Equal("Cancelled", (await ReadJsonAsync(cancelled)).GetProperty("status").GetString());
+    }
+
+    // UC16 ngoại lệ 1: sự kiện đã kết thúc thì từ chối hủy.
+    [Fact]
+    public async Task Ended_event_cannot_be_cancelled()
+    {
+        var org = await CreateOrganizationAsync();
+        var eventId = await SeedEventAsync(org.Id, org.OwnerId, "Đã diễn ra", EventStatus.Published, startsInDays: -2);
+
+        await AssertMessageAsync(
+            await SendAsync(HttpMethod.Post, $"/api/events/{eventId}/cancel", org.OwnerToken, new { reason = "Muộn." }),
+            HttpStatusCode.Conflict);
+
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<EventGoDbContext>();
+        Assert.Equal(EventStatus.Published, (await db.Events.SingleAsync(x => x.Id == eventId)).Status);
     }
 
     [Fact]
@@ -1083,6 +1168,72 @@ public sealed class EventLifecycleApiTests : IAsyncLifetime
         });
         await db.SaveChangesAsync();
         await db.Database.ExecuteSqlRawAsync("PRAGMA foreign_keys = ON;");
+    }
+
+    /// <summary>Seed giữ chỗ đã đóng + đơn + giao dịch với trạng thái cho trước (khóa ngoại thật).</summary>
+    private async Task<Guid> SeedClosedOrderAsync(
+        Guid eventId, Guid ticketTypeId, Guid buyerId, OrderStatus orderStatus, PaymentStatus paymentStatus)
+    {
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<EventGoDbContext>();
+        var now = DateTimeOffset.UtcNow;
+        var reservation = new Reservation
+        {
+            UserId = buyerId,
+            EventId = eventId,
+            IdempotencyKey = Guid.NewGuid().ToString("N"),
+            RequestHash = "seed",
+            Status = ReservationStatus.Converted,
+            CreatedAt = now.AddHours(-2),
+            ExpiresAt = now.AddHours(-2).AddMinutes(10),
+            ClosedAt = now.AddHours(-2).AddMinutes(1),
+            RowVersion = [1]
+        };
+        db.Reservations.Add(reservation);
+        db.ReservationItems.Add(new ReservationItem
+        {
+            ReservationId = reservation.Id,
+            TicketTypeId = ticketTypeId,
+            Quantity = 1,
+            UnitPriceSnapshot = 200_000m
+        });
+        var order = new Order
+        {
+            OrderCode = $"ORD-{Guid.NewGuid():N}"[..20],
+            UserId = buyerId,
+            EventId = eventId,
+            ReservationId = reservation.Id,
+            CustomerName = "Customer",
+            CustomerEmail = "customer@example.com",
+            CustomerPhone = "0900000000",
+            TotalAmount = 200_000m,
+            Status = orderStatus,
+            CreatedAt = now.AddHours(-2),
+            ExpiresAt = now.AddHours(-2).AddMinutes(10),
+            PaidAt = orderStatus is OrderStatus.Paid or OrderStatus.Refunded ? now.AddHours(-2) : null,
+            RowVersion = [1]
+        };
+        order.Items.Add(new OrderItem
+        {
+            OrderId = order.Id,
+            TicketTypeId = ticketTypeId,
+            TicketTypeName = "Thường",
+            UnitPrice = 200_000m,
+            Quantity = 1
+        });
+        db.Orders.Add(order);
+        db.Payments.Add(new Payment
+        {
+            OrderId = order.Id,
+            Provider = "PAYMENTGATE",
+            PaymentReference = $"EGO-{Guid.NewGuid():N}"[..20],
+            Amount = 200_000m,
+            Status = paymentStatus,
+            CreatedAt = now.AddHours(-2),
+            RowVersion = [1]
+        });
+        await db.SaveChangesAsync();
+        return order.Id;
     }
 
     private async Task<(string Slug, Guid TicketTypeId)> GetSlugAndTicketTypeAsync(Guid eventId)

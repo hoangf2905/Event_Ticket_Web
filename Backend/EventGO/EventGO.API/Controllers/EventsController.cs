@@ -209,8 +209,9 @@ public sealed class EventsController : ControllerBase
         RunAsync(userId => _eventService.PublishAsync(eventId, userId, cancellationToken));
 
     /// <summary>
-    /// FR20, BR10: xóa sự kiện chưa phát sinh đặt vé. Đã có đặt vé → 409
-    /// EVENT_HAS_SALES, phải dùng Hủy sự kiện.
+    /// FR20, BR10, UC14 3C: xóa sự kiện chưa có vé bán. Đã có vé bán → 409
+    /// EVENT_HAS_SALES (dùng Hủy sự kiện); đang có giữ chỗ/chờ thanh toán → 409
+    /// EVENT_HAS_PENDING_ORDERS; sự kiện bị Admin ẩn → 409.
     /// </summary>
     [HttpDelete("{eventId:guid}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -332,7 +333,12 @@ internal static class EventErrorResponses
             EventError.HasSales => controller.Conflict(new
             {
                 error = new { code = "EVENT_HAS_SALES" },
-                message = "Sự kiện đã phát sinh đặt vé, không thể xóa. Hãy dùng chức năng Hủy sự kiện."
+                message = "Sự kiện đã có vé bán hoặc giao dịch thanh toán, không thể xóa. Hãy dùng chức năng Hủy sự kiện."
+            }),
+            EventError.HasPendingOrders => controller.Conflict(new
+            {
+                error = new { code = "EVENT_HAS_PENDING_ORDERS" },
+                message = "Đang có khách giữ chỗ hoặc chờ thanh toán. Hãy tạm dừng bán vé và thử lại sau khi hết thời gian giữ chỗ."
             }),
             EventError.TicketsSold => controller.Conflict(new MessageResponse(
                 "Sự kiện đã có vé được giữ chỗ hoặc bán. Chưa có chính sách hoàn tiền nên không thể hủy.")),
