@@ -221,6 +221,21 @@ public sealed class AdminAuditLogApiTests : IAsyncLifetime
             HttpMethod.Get, "/api/admin/audit-logs?page=0", adminToken)).StatusCode);
     }
 
+    [Fact]
+    public async Task Audit_log_correlation_id_matches_response_header()
+    {
+        var (adminToken, _, _) = await CreateUserAsync("audit-admin", SystemRoles.PlatformAdmin);
+
+        var create = await SendAsync(
+            HttpMethod.Post, "/api/event-categories", adminToken, new { name = "Thể thao điện tử" });
+        Assert.Equal(HttpStatusCode.Created, create.StatusCode);
+        var correlationId = Assert.Single(create.Headers.GetValues("X-Correlation-Id"));
+
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<EventGoDbContext>();
+        Assert.Equal(correlationId, Assert.Single(await db.AdminAuditLogs.ToListAsync()).CorrelationId);
+    }
+
     // ───────────────────────── Helpers ─────────────────────────
 
     private async Task<Guid> CreatePendingEventAsync(string token)

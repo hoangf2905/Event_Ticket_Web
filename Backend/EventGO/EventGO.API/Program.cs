@@ -1,14 +1,44 @@
 using System.Text.Json;
 using System.Threading.RateLimiting;
 using EventGO.API.Health;
+using EventGO.API.Logging;
 using EventGO.Application.Authentication;
 using EventGO.Infrastructure;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.OpenApi;
+using Serilog;
+using Serilog.Events;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// NFR14: log có cấu trúc kèm CorrelationId. Ra console mọi mức từ Information;
+// ra file (giữ 14 ngày) từ Warning để lưu lỗi vận hành. Môi trường Testing
+// không ghi file.
+const string LogTemplate =
+    "[{Timestamp:HH:mm:ss} {Level:u3}] {CorrelationId} {SourceContext}: {Message:lj}{NewLine}{Exception}";
+builder.Host.UseSerilog((context, services, logger) =>
+{
+    logger
+        .ReadFrom.Configuration(context.Configuration)
+        .ReadFrom.Services(services)
+        .MinimumLevel.Information()
+        .MinimumLevel.Override("Microsoft.AspNetCore", LogEventLevel.Warning)
+        .MinimumLevel.Override("Microsoft.EntityFrameworkCore", LogEventLevel.Warning)
+        .Enrich.FromLogContext()
+        .WriteTo.Console(outputTemplate: LogTemplate);
+
+    if (!context.HostingEnvironment.IsEnvironment("Testing"))
+    {
+        logger.WriteTo.File(
+            Path.Combine(context.HostingEnvironment.ContentRootPath, "logs", "eventgo-.log"),
+            rollingInterval: RollingInterval.Day,
+            retainedFileCountLimit: 14,
+            restrictedToMinimumLevel: LogEventLevel.Warning,
+            outputTemplate: "{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} [{Level:u3}] {CorrelationId} {SourceContext}: {Message:lj}{NewLine}{Exception}");
+    }
+});
 
 builder.Services.AddControllers()
     .AddJsonOptions(options =>
@@ -115,6 +145,9 @@ app.UseWhen(
     branch => branch.UseHttpsRedirection());
 
 app.UseRouting();
+
+app.UseMiddleware<CorrelationIdMiddleware>();
+app.UseSerilogRequestLogging();
 
 app.UseCors("Frontend");
 
