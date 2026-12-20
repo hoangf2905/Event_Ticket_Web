@@ -278,6 +278,24 @@ export interface AdminAuditLogItem {
   createdAt: string;
 }
 
+/** Trạng thái sự kiện (tên enum từ API). Approved chỉ còn ở dữ liệu cũ. */
+export type EventStatus =
+  | "Draft"
+  | "PendingApproval"
+  | "Approved"
+  | "Rejected"
+  | "Published"
+  | "Paused"
+  | "Hidden"
+  | "Cancelled"
+  | "Completed";
+
+/** Kết quả Admin ẩn sự kiện: paidOrderCount > 0 thì nên hủy và hoàn tiền */
+export interface HideEventResponse {
+  event: ManagedEventResponse;
+  paidOrderCount: number;
+}
+
 // ---------- Legacy frontend-only types (kept for backward compat) ----------
 export interface EventItem {
   id: number;

@@ -1,18 +1,33 @@
 # Events & approval
 
 An event always belongs to an organization. Only active `Owner`/`Manager`
-members of an active organization create, edit, submit, publish or cancel its
-events. A Platform Admin approves or rejects. Every status change is recorded
-in `EventApprovalHistories`.
+members of an active organization create, edit, submit, pause, resume, delete
+or cancel its events. A Platform Admin approves, rejects or hides. Every status
+change is recorded in `EventApprovalHistories`.
 
 ## Status flow
 
 ```text
-Draft ──submit──► PendingApproval ──approve──► Approved ──publish──► Published ──► Completed
-  ▲                    │                                                      
-  │                    └──reject──► Rejected ──(edit, submit)──► PendingApproval
-Draft / Approved / Published ──cancel──► Cancelled
+Draft ──submit──► PendingApproval ──approve──► Published ◄──resume── Paused
+  ▲                  │      ▲                    │  │ └──pause──────────▲
+  │                  │      └──key-field edit────┘  │
+  │                  └──reject──► Rejected ──(edit, submit)──► PendingApproval
+  │                                                 └──admin hide──► Hidden
+Draft / Approved / Published / Paused / Hidden ──cancel──► Cancelled
 ```
+
+- **BR01:** approving publishes the event right away. `Approved` is kept only
+  for events approved before this change; they can still be published with
+  `POST /publish`.
+- **FR17, BR02:** editing the title, category, start/end time, venue, address
+  or city of a `Published` or `Paused` event sends it back to
+  `PendingApproval` (sales stop, admins are notified as a resubmission). The
+  description and images can be edited freely. Tickets already sold stay
+  valid and still pass check-in. Re-approval keeps the first `publishedAt`.
+- **FR19:** `Paused` hides the event and stops new reservations; `resume`
+  puts it back on sale.
+- **FR67:** an admin can hide a `Published` or `Paused` event. The organizer
+  cannot resume, publish or edit it; the only way out is cancel.
 
 The table lives in `EventStatusTransitions` (Application layer); every service
 checks it. A disallowed transition returns `409`.
@@ -21,21 +36,25 @@ checks it. A disallowed transition returns `409`.
 |---|---|---|---|
 | `Draft`, `Rejected` | yes | no (Owner/Manager can preview) | no |
 | `PendingApproval` | no | no | no |
-| `Approved` | no | no | no |
-| `Published` | no | yes | yes |
-| `Cancelled` | no | no | no |
+| `Approved` (old data only) | no | no | no |
+| `Published` | yes; key fields → `PendingApproval`; `ticketTypes` must be `null` | yes | yes |
+| `Paused` | same as `Published` | no | no |
+| `Hidden` | no | no | no |
+| `Cancelled`, `Completed` | no | no | no |
 
-Policies chosen because none existed:
+Policies:
 
-- **No edits after submission.** While pending, the admin is reviewing it.
-  After approval, tickets may be sold and there is no change policy. Ticket
-  types keep their own rules in [ticket-types.md](ticket-types.md).
+- **Ticket types of a published event** change only through
+  [ticket-types.md](ticket-types.md), which checks sold quantities. A `PUT`
+  with `ticketTypes` on a `Published`/`Paused` event returns
+  `400 { error: { code: "TICKET_TYPES_LOCKED" }, message }`.
 - **Cancel is blocked (`409`) when any ticket type has reserved or sold
   tickets**, because there is no refund policy.
+- **Delete (FR20, BR10)** removes the event and all its child rows only when
+  no reservation or order exists for it. Otherwise it returns
+  `409 { error: { code: "EVENT_HAS_SALES" }, message }`; use cancel instead.
 - **`Completed` has no endpoint or background job yet.** Ended events simply
   drop out of the public list.
-- **There is no "pause" state.** The status enum (and its DB check
-  constraint) has no such value, and none was added.
 
 ## Endpoints
 
@@ -43,21 +62,25 @@ Policies chosen because none existed:
 |---|---|---|---|
 | `POST` | `/api/organizations/{organizationId}/events` | Owner/Manager | `201` `Draft` event |
 | `GET` | `/api/organizations/{organizationId}/events?status=` | Owner/Manager | `200` array, newest first |
-| `PUT` | `/api/events/{eventId}` | Owner/Manager | `200`; `Draft`/`Rejected` only, status unchanged |
+| `PUT` | `/api/events/{eventId}` | Owner/Manager | `200`; `Draft`/`Rejected`/`Published`/`Paused` (see FR17 above) |
 | `POST` | `/api/events/{eventId}/submit` | Owner/Manager | `Draft`/`Rejected` → `PendingApproval`, admins notified |
-| `POST` | `/api/events/{eventId}/publish` | Owner/Manager | `Approved` → `Published` |
+| `POST` | `/api/events/{eventId}/publish` | Owner/Manager | `Approved` → `Published` (old data only) |
+| `POST` | `/api/events/{eventId}/pause` | Owner/Manager | `Published` → `Paused` |
+| `POST` | `/api/events/{eventId}/resume` | Owner/Manager | `Paused` → `Published` |
+| `DELETE` | `/api/events/{eventId}` | Owner/Manager | `204`; `409 EVENT_HAS_SALES` if anything was reserved or ordered |
 | `POST` | `/api/events/{eventId}/cancel` | Owner/Manager | → `Cancelled`; optional body `{ "reason": "..." }` |
 | `GET` | `/api/events` | anyone | `200` published, not ended; filters and paging below |
 | `GET` | `/api/events/{slug}` | anyone | `200` if `Published`; Owner/Manager also see other statuses; else `404` |
 | `GET` | `/api/events/{eventId}` | anyone | Same as by slug; kept for existing clients |
 | `GET` | `/api/admin/events?status=` | PlatformAdmin | Default `PendingApproval`, oldest first |
 | `GET` | `/api/admin/events/pending-count` | PlatformAdmin | `{ "count": n }` |
-| `POST` | `/api/admin/events/{eventId}/approve` | PlatformAdmin | `PendingApproval` → `Approved`; optional `{ "note": "..." }` |
+| `POST` | `/api/admin/events/{eventId}/approve` | PlatformAdmin | `PendingApproval` → `Published`; optional `{ "note": "..." }`; `400` if no active ticket type or the event has ended |
 | `POST` | `/api/admin/events/{eventId}/reject` | PlatformAdmin | `PendingApproval` → `Rejected`; `{ "note": "reason" }` required |
+| `POST` | `/api/admin/events/{eventId}/hide` | PlatformAdmin | `Published`/`Paused` → `Hidden`; `{ "note": "reason" }` required; returns `{ event, paidOrderCount }` |
 | `POST` | `/api/events` | signed in | Create and submit in one step (see below) |
 | `GET` | `/api/events/mine` | signed in | Events of every org where caller is Owner/Manager |
 
-`/api/platform-admin/events/...` still answers the same four admin routes. It
+`/api/platform-admin/events/...` still answers the same admin routes. It
 is an alias kept for clients built before `/api/admin/events`; new code should
 use `/api/admin`.
 

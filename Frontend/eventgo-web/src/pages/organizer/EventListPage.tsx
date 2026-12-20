@@ -10,11 +10,17 @@ import {
   CheckCircle2,
   X,
   Ban,
+  PauseCircle,
+  PlayCircle,
+  Trash2,
 } from "lucide-react";
 import {
   getMyEvents,
   publishEvent,
   cancelEvent,
+  pauseEvent,
+  resumeEvent,
+  deleteEvent,
 } from "../../services/eventService";
 import type { ManagedEventResponse } from "../../types";
 
@@ -34,6 +40,8 @@ function getStatusLabel(status: string): string {
     PendingApproval: "Chờ duyệt",
     Approved: "Đã duyệt",
     Published: "Đang mở bán",
+    Paused: "Tạm dừng",
+    Hidden: "Bị ẩn bởi Admin",
     Rejected: "Bị từ chối",
     Cancelled: "Đã hủy",
     Completed: "Đã kết thúc",
@@ -41,17 +49,38 @@ function getStatusLabel(status: string): string {
   return map[status] ?? status;
 }
 
-const CANCELLABLE_STATUSES = new Set(["Draft", "Approved", "Published"]);
+const CANCELLABLE_STATUSES = new Set([
+  "Draft",
+  "Approved",
+  "Published",
+  "Paused",
+  "Hidden",
+]);
 
 function canCancelEvent(status: string): boolean {
   return CANCELLABLE_STATUSES.has(status);
 }
+
+// FR20: server chỉ cho xóa khi chưa có đặt vé (409 nếu đã có).
+const DELETABLE_STATUSES = new Set([
+  "Draft",
+  "PendingApproval",
+  "Rejected",
+  "Approved",
+  "Published",
+  "Paused",
+  "Cancelled",
+]);
 
 function getStatusClass(status: string): string {
   if (status === "Published")
     return "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20";
   if (status === "Approved")
     return "bg-blue-500/10 text-blue-400 border border-blue-500/20";
+  if (status === "Paused")
+    return "bg-sky-500/10 text-sky-400 border border-sky-500/20";
+  if (status === "Hidden")
+    return "bg-fuchsia-500/10 text-fuchsia-400 border border-fuchsia-500/20";
   if (status === "PendingApproval")
     return "bg-amber-500/10 text-amber-400 border border-amber-500/20";
   if (status === "Rejected" || status === "Cancelled")
@@ -159,6 +188,7 @@ export const EventListPage = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [publishingId, setPublishingId] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
   const [cancelTarget, setCancelTarget] = useState<ManagedEventResponse | null>(
     null,
   );
@@ -220,6 +250,58 @@ export const EventListPage = () => {
       setPublishingId(null);
     }
   };
+
+  const runAction = async (
+    ev: ManagedEventResponse,
+    confirmText: string,
+    action: () => Promise<ManagedEventResponse | void>,
+    successText: string,
+  ) => {
+    if (!window.confirm(confirmText)) return;
+    setBusyId(ev.id);
+    setActionMessage(null);
+    try {
+      const updated = await action();
+      setEvents((prev) =>
+        updated
+          ? prev.map((item) => (item.id === ev.id ? updated : item))
+          : prev.filter((item) => item.id !== ev.id),
+      );
+      setActionMessage({ type: "success", text: successText });
+    } catch (err: unknown) {
+      setActionMessage({
+        type: "error",
+        text:
+          (err as { message?: string })?.message ?? "Không thể thực hiện thao tác.",
+      });
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handlePause = (ev: ManagedEventResponse) =>
+    runAction(
+      ev,
+      `Tạm dừng bán vé sự kiện "${ev.title}"? Sự kiện sẽ ẩn khỏi trang chủ và khách không đặt vé được cho tới khi bạn mở bán lại. Vé đã bán vẫn dùng được.`,
+      () => pauseEvent(ev.id),
+      `Đã tạm dừng bán vé sự kiện "${ev.title}".`,
+    );
+
+  const handleResume = (ev: ManagedEventResponse) =>
+    runAction(
+      ev,
+      `Mở bán lại sự kiện "${ev.title}"? Sự kiện sẽ hiện lại trên trang chủ.`,
+      () => resumeEvent(ev.id),
+      `Đã mở bán lại sự kiện "${ev.title}".`,
+    );
+
+  const handleDelete = (ev: ManagedEventResponse) =>
+    runAction(
+      ev,
+      `Xóa hẳn sự kiện "${ev.title}"? Chỉ xóa được khi chưa có ai đặt vé. Hành động này không thể hoàn tác.`,
+      () => deleteEvent(ev.id),
+      `Đã xóa sự kiện "${ev.title}".`,
+    );
 
   const openCancelModal = (ev: ManagedEventResponse) => {
     setCancelError(null);
@@ -407,6 +489,41 @@ export const EventListPage = () => {
                             >
                               <Edit className="w-4 h-4" />
                             </Link>
+                          )}
+                          {ev.status === "Published" && (
+                            <button
+                              type="button"
+                              onClick={() => handlePause(ev)}
+                              disabled={busyId === ev.id}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-sky-500/10 hover:bg-sky-500/20 text-sky-400 border border-sky-500/20 text-xs font-semibold transition-colors disabled:opacity-50"
+                              title="Tạm dừng bán vé"
+                            >
+                              <PauseCircle className="w-3.5 h-3.5" />
+                              <span>Tạm dừng</span>
+                            </button>
+                          )}
+                          {ev.status === "Paused" && (
+                            <button
+                              type="button"
+                              onClick={() => handleResume(ev)}
+                              disabled={busyId === ev.id}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/20 text-xs font-semibold transition-colors disabled:opacity-50"
+                              title="Tiếp tục bán vé"
+                            >
+                              <PlayCircle className="w-3.5 h-3.5" />
+                              <span>Mở bán lại</span>
+                            </button>
+                          )}
+                          {DELETABLE_STATUSES.has(ev.status) && (
+                            <button
+                              type="button"
+                              onClick={() => handleDelete(ev)}
+                              disabled={busyId === ev.id}
+                              className="p-1.5 inline-block text-slate-400 hover:text-red-400 rounded hover:bg-slate-800 disabled:opacity-50"
+                              title="Xóa sự kiện (chỉ khi chưa có đặt vé)"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
                           )}
                           {canCancelEvent(ev.status) && (
                             <button

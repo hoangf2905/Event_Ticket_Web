@@ -1,9 +1,18 @@
 import { useState, useEffect, useCallback } from "react";
-import { Check, X, Loader2, AlertCircle, RefreshCw } from "lucide-react";
+import {
+  Check,
+  X,
+  Loader2,
+  AlertCircle,
+  RefreshCw,
+  EyeOff,
+  CheckCircle2,
+} from "lucide-react";
 import {
   getEventsForReview,
   approveEvent,
   rejectEvent,
+  hideEvent,
 } from "../../services/adminService";
 import type { ManagedEventResponse } from "../../types";
 
@@ -16,25 +25,33 @@ function RejectModal({
   event,
   onConfirm,
   onCancel,
+  title = "Từ chối sự kiện",
+  hint = "Hãy nhập lý do để ban tổ chức có thể chỉnh sửa và gửi lại.",
+  placeholder = "Lý do từ chối (bắt buộc)…",
+  confirmLabel = "Xác nhận từ chối",
 }: {
   event: ManagedEventResponse;
   onConfirm: (note: string) => void;
   onCancel: () => void;
+  title?: string;
+  hint?: string;
+  placeholder?: string;
+  confirmLabel?: string;
 }) {
   const [note, setNote] = useState("");
   return (
     <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
       <div className="bg-[#151c24] border border-red-900/50 rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl">
-        <h2 className="text-base font-bold text-white">Từ chối sự kiện</h2>
+        <h2 className="text-base font-bold text-white">{title}</h2>
         <p className="text-xs text-slate-400">
           <span className="text-white font-semibold">{event.title}</span>
           <br />
-          Hãy nhập lý do để ban tổ chức có thể chỉnh sửa và gửi lại.
+          {hint}
         </p>
         <textarea
           value={note}
           onChange={(e) => setNote(e.target.value)}
-          placeholder="Lý do từ chối (bắt buộc)…"
+          placeholder={placeholder}
           rows={4}
           className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white resize-none focus:outline-none focus:border-red-500"
         />
@@ -50,7 +67,7 @@ function RejectModal({
             onClick={() => onConfirm(note.trim())}
             className="px-4 py-2 text-xs rounded-lg bg-red-500/20 hover:bg-red-500/30 text-red-400 border border-red-500/30 font-semibold disabled:opacity-50"
           >
-            Xác nhận từ chối
+            {confirmLabel}
           </button>
         </div>
       </div>
@@ -66,6 +83,13 @@ export const EventApprovalPage = () => {
   const [rejectTarget, setRejectTarget] = useState<ManagedEventResponse | null>(
     null,
   );
+  const [hideTarget, setHideTarget] = useState<ManagedEventResponse | null>(
+    null,
+  );
+  const [notice, setNotice] = useState<{
+    type: "success" | "warning";
+    text: string;
+  } | null>(null);
   const [statusFilter, setStatusFilter] = useState("PendingApproval");
 
   const loadEvents = useCallback(() => {
@@ -108,6 +132,32 @@ export const EventApprovalPage = () => {
     }
   };
 
+  const handleHideConfirm = async (note: string) => {
+    if (!hideTarget) return;
+    const target = hideTarget;
+    setHideTarget(null);
+    setProcessingId(target.id);
+    setNotice(null);
+    try {
+      const result = await hideEvent(target.id, note);
+      setEvents((prev) => prev.filter((e) => e.id !== target.id));
+      setNotice(
+        result.paidOrderCount > 0
+          ? {
+              type: "warning",
+              text: `Đã ẩn "${target.title}". Sự kiện đã có ${result.paidOrderCount} đơn thanh toán. Nên hủy sự kiện và hoàn tiền.`,
+            }
+          : { type: "success", text: `Đã ẩn sự kiện "${target.title}".` },
+      );
+    } catch (err: unknown) {
+      alert((err as { message?: string })?.message ?? "Không thể ẩn sự kiện.");
+    } finally {
+      setProcessingId(null);
+    }
+  };
+
+  const canHide = statusFilter === "Published" || statusFilter === "Paused";
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
@@ -124,7 +174,9 @@ export const EventApprovalPage = () => {
             className="bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-emerald-500"
           >
             <option value="PendingApproval">Chờ duyệt</option>
-            <option value="Published">Đã duyệt</option>
+            <option value="Published">Đang mở bán</option>
+            <option value="Paused">Tạm dừng</option>
+            <option value="Hidden">Bị ẩn</option>
             <option value="Rejected">Bị từ chối</option>
             <option value="Draft">Bản nháp</option>
           </select>
@@ -137,6 +189,32 @@ export const EventApprovalPage = () => {
           </button>
         </div>
       </div>
+
+      {notice && (
+        <div
+          className={`flex items-center justify-between p-4 rounded-xl text-xs ${
+            notice.type === "success"
+              ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
+              : "bg-amber-500/10 text-amber-400 border border-amber-500/20"
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            {notice.type === "success" ? (
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+            ) : (
+              <AlertCircle className="w-4 h-4 shrink-0" />
+            )}
+            <span>{notice.text}</span>
+          </div>
+          <button
+            onClick={() => setNotice(null)}
+            className="p-1 hover:opacity-75 transition-opacity"
+            title="Đóng"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
       {loading && (
         <div className="flex items-center justify-center py-12 gap-3 text-slate-400">
@@ -227,6 +305,21 @@ export const EventApprovalPage = () => {
                             </button>
                           </>
                         )}
+                        {canHide && (
+                          <button
+                            disabled={processingId === e.id}
+                            onClick={() => setHideTarget(e)}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-fuchsia-500/10 text-fuchsia-400 hover:bg-fuchsia-500/20 border border-fuchsia-500/20 text-xs font-semibold disabled:opacity-50"
+                            title="Ẩn sự kiện vi phạm"
+                          >
+                            {processingId === e.id ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <EyeOff className="w-3.5 h-3.5" />
+                            )}
+                            Ẩn
+                          </button>
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -242,6 +335,18 @@ export const EventApprovalPage = () => {
           event={rejectTarget}
           onConfirm={handleRejectConfirm}
           onCancel={() => setRejectTarget(null)}
+        />
+      )}
+
+      {hideTarget && (
+        <RejectModal
+          event={hideTarget}
+          onConfirm={handleHideConfirm}
+          onCancel={() => setHideTarget(null)}
+          title="Ẩn sự kiện vi phạm"
+          hint="Sự kiện sẽ biến khỏi trang chủ và ngừng bán vé. Ban tổ chức không tự mở lại được. Hãy nhập lý do."
+          placeholder="Lý do ẩn (bắt buộc)…"
+          confirmLabel="Xác nhận ẩn"
         />
       )}
     </div>

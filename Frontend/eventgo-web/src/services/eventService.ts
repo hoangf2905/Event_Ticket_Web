@@ -102,7 +102,22 @@ export function publishEvent(id: string): Promise<ManagedEventResponse> {
   });
 }
 
-/** Hủy sự kiện (Draft/Approved/Published) */
+/** Tạm dừng bán vé (FR19): Published → Paused, ẩn khỏi trang chủ */
+export function pauseEvent(id: string): Promise<ManagedEventResponse> {
+  return api<ManagedEventResponse>(`/events/${id}/pause`, { method: "POST" });
+}
+
+/** Tiếp tục bán vé (FR19): Paused → Published */
+export function resumeEvent(id: string): Promise<ManagedEventResponse> {
+  return api<ManagedEventResponse>(`/events/${id}/resume`, { method: "POST" });
+}
+
+/** Xóa hẳn sự kiện chưa phát sinh đặt vé (FR20). Đã có đặt vé → lỗi 409 */
+export function deleteEvent(id: string): Promise<void> {
+  return api<void>(`/events/${id}`, { method: "DELETE" });
+}
+
+/** Hủy sự kiện (Draft/Approved/Published/Paused/Hidden) */
 export function cancelEvent(
   id: string,
   reason?: string,

@@ -18,6 +18,8 @@ function getStatusLabel(status: string): string {
     PendingApproval: "Chờ duyệt",
     Approved: "Đã duyệt",
     Published: "Đang bán",
+    Paused: "Tạm dừng",
+    Hidden: "Bị ẩn bởi Admin",
     Rejected: "Bị từ chối",
     Cancelled: "Đã hủy",
     Completed: "Đã kết thúc",
@@ -32,6 +34,10 @@ function getStatusClass(status: string): string {
     return "bg-blue-500/10 text-blue-400 border border-blue-500/20";
   if (status === "PendingApproval")
     return "bg-amber-500/10 text-amber-400 border border-amber-500/20";
+  if (status === "Paused")
+    return "bg-sky-500/10 text-sky-400 border border-sky-500/20";
+  if (status === "Hidden")
+    return "bg-fuchsia-500/10 text-fuchsia-400 border border-fuchsia-500/20";
   if (status === "Rejected")
     return "bg-red-500/10 text-red-400 border border-red-500/20";
   return "bg-slate-800 text-slate-400";
