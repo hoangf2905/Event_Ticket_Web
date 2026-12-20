@@ -46,13 +46,16 @@ Policies:
 
 - **Ticket types of a published event** change only through
   [ticket-types.md](ticket-types.md), which checks sold quantities. A `PUT`
-  with `ticketTypes` on a `Published`/`Paused` event returns
+  with `ticketTypes` on a `Published`/`Paused` event, or on one that was ever
+  published or has reservations (for example rejected after a key-field edit),
+  returns
   `400 { error: { code: "TICKET_TYPES_LOCKED" }, message }`.
 - **Cancel is blocked (`409`) when any ticket type has reserved or sold
   tickets**, because there is no refund policy.
 - **Delete (FR20, BR10)** removes the event and all its child rows only when
   no reservation or order exists for it. Otherwise it returns
   `409 { error: { code: "EVENT_HAS_SALES" }, message }`; use cancel instead.
+  A `Hidden` event cannot be deleted (`409`), so the hide reason is kept.
 - **`Completed` has no endpoint or background job yet.** Ended events simply
   drop out of the public list.
 
@@ -63,11 +66,11 @@ Policies:
 | `POST` | `/api/organizations/{organizationId}/events` | Owner/Manager | `201` `Draft` event |
 | `GET` | `/api/organizations/{organizationId}/events?status=` | Owner/Manager | `200` array, newest first |
 | `PUT` | `/api/events/{eventId}` | Owner/Manager | `200`; `Draft`/`Rejected`/`Published`/`Paused` (see FR17 above) |
-| `POST` | `/api/events/{eventId}/submit` | Owner/Manager | `Draft`/`Rejected` → `PendingApproval`, admins notified |
-| `POST` | `/api/events/{eventId}/publish` | Owner/Manager | `Approved` → `Published` (old data only) |
+| `POST` | `/api/events/{eventId}/submit` | Owner/Manager | `Draft`/`Rejected` → `PendingApproval`, admins notified; `409` from any other status |
+| `POST` | `/api/events/{eventId}/publish` | Owner/Manager | `Approved` → `Published` (old data only); `409` from any other status, including `PendingApproval` |
 | `POST` | `/api/events/{eventId}/pause` | Owner/Manager | `Published` → `Paused` |
 | `POST` | `/api/events/{eventId}/resume` | Owner/Manager | `Paused` → `Published` |
-| `DELETE` | `/api/events/{eventId}` | Owner/Manager | `204`; `409 EVENT_HAS_SALES` if anything was reserved or ordered |
+| `DELETE` | `/api/events/{eventId}` | Owner/Manager | `204`; `409 EVENT_HAS_SALES` if anything was reserved or ordered; `409` if `Hidden` |
 | `POST` | `/api/events/{eventId}/cancel` | Owner/Manager | → `Cancelled`; optional body `{ "reason": "..." }` |
 | `GET` | `/api/events` | anyone | `200` published, not ended; filters and paging below |
 | `GET` | `/api/events/{slug}` | anyone | `200` if `Published`; Owner/Manager also see other statuses; else `404` |

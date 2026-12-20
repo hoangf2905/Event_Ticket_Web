@@ -164,10 +164,12 @@ public sealed class EventService : IEventService
             return new(null, EventError.InvalidStatus);
         }
 
-        // Đã xuất bản/tạm dừng: có thể đã bán vé nên hạng vé chỉ sửa qua API
-        // hạng vé (có kiểm tra số đã bán).
-        var isPublic = evt.Status is EventStatus.Published or EventStatus.Paused;
-        if (isPublic && request.TicketTypes is not null)
+        // Đã từng xuất bản (kể cả đang tạm dừng, hay bị từ chối sau khi sửa) hoặc
+        // đã phát sinh đặt vé: hạng vé chỉ sửa qua API hạng vé (có kiểm tra số đã bán).
+        if (request.TicketTypes is not null
+            && (evt.Status is EventStatus.Published or EventStatus.Paused
+                || evt.PublishedAt is not null
+                || await HasSalesAsync(evt.Id, cancellationToken)))
         {
             return new(null, EventError.TicketTypesLocked);
         }
@@ -203,6 +205,7 @@ public sealed class EventService : IEventService
 
         // FR17, BR02: đổi thông tin quan trọng thì ngừng bán, chờ duyệt lại.
         // Vé đã bán vẫn hợp lệ (soát vé chỉ chặn sự kiện đã hủy).
+        var isPublic = evt.Status is EventStatus.Published or EventStatus.Paused;
         var requiresReapproval = isPublic && EventChangePolicy.RequiresReapproval(evt, request);
 
         await using var transaction =
@@ -287,6 +290,12 @@ public sealed class EventService : IEventService
             return new(null, error);
         }
 
+        // Published/Paused → Chờ duyệt chỉ xảy ra khi sửa thông tin quan trọng (UpdateAsync).
+        if (evt.Status is not (EventStatus.Draft or EventStatus.Rejected))
+        {
+            return new(null, EventError.InvalidStatus);
+        }
+
         var now = _timeProvider.GetUtcNow();
         var errors = new List<string>();
         if (evt.StartsAt <= now)
@@ -342,6 +351,13 @@ public sealed class EventService : IEventService
         if (evt is null)
         {
             return new(null, error);
+        }
+
+        // BR01: Chờ duyệt → Published chỉ qua Admin duyệt; Paused → Published qua resume.
+        // BTC chỉ tự xuất bản sự kiện Approved (dữ liệu cũ).
+        if (evt.Status != EventStatus.Approved)
+        {
+            return new(null, EventError.InvalidStatus);
         }
 
         var now = _timeProvider.GetUtcNow();
@@ -437,6 +453,17 @@ public sealed class EventService : IEventService
             cancellationToken);
         try
         {
+            // FR67: sự kiện Admin đã ẩn chỉ còn đường Hủy, giữ lại lý do ẩn.
+            var status = await _dbContext.Events
+                .Where(x => x.Id == eventId)
+                .Select(x => x.Status)
+                .SingleAsync(cancellationToken);
+            if (status == EventStatus.Hidden)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                return new(null, EventError.InvalidStatus);
+            }
+
             if (await HasSalesAsync(eventId, cancellationToken))
             {
                 await transaction.RollbackAsync(cancellationToken);
