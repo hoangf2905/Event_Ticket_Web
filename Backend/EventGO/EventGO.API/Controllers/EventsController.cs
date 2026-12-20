@@ -208,6 +208,29 @@ public sealed class EventsController : ControllerBase
     public Task<IActionResult> Publish(Guid eventId, CancellationToken cancellationToken) =>
         RunAsync(userId => _eventService.PublishAsync(eventId, userId, cancellationToken));
 
+    /// <summary>
+    /// FR20, BR10: xóa sự kiện chưa phát sinh đặt vé. Đã có đặt vé → 409
+    /// EVENT_HAS_SALES, phải dùng Hủy sự kiện.
+    /// </summary>
+    [HttpDelete("{eventId:guid}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> Delete(Guid eventId, CancellationToken cancellationToken)
+    {
+        if (User.GetUserId() is not { } userId)
+        {
+            return Unauthorized();
+        }
+
+        var result = await _eventService.DeleteAsync(eventId, userId, cancellationToken);
+        return result.Error == EventError.None
+            ? NoContent()
+            : this.EventErrorResponse(result);
+    }
+
     /// <summary>FR19: Published → Paused. Ẩn khỏi công khai, ngừng nhận đặt vé.</summary>
     [HttpPost("{eventId:guid}/pause")]
     [ProducesResponseType(typeof(ManagedEventResponse), StatusCodes.Status200OK)]
@@ -305,6 +328,11 @@ internal static class EventErrorResponses
             {
                 error = new { code = "TICKET_TYPES_LOCKED" },
                 message = "Sự kiện đã xuất bản: chỉnh hạng vé qua API hạng vé."
+            }),
+            EventError.HasSales => controller.Conflict(new
+            {
+                error = new { code = "EVENT_HAS_SALES" },
+                message = "Sự kiện đã phát sinh đặt vé, không thể xóa. Hãy dùng chức năng Hủy sự kiện."
             }),
             EventError.TicketsSold => controller.Conflict(new MessageResponse(
                 "Sự kiện đã có vé được giữ chỗ hoặc bán. Chưa có chính sách hoàn tiền nên không thể hủy.")),

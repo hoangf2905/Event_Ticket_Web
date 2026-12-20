@@ -20,7 +20,9 @@ public enum EventError
     // Đã có vé được giữ chỗ/bán: chưa có chính sách hoàn tiền nên không được hủy.
     TicketsSold,
     // Sự kiện đã xuất bản: hạng vé chỉ sửa qua API hạng vé (FR23).
-    TicketTypesLocked
+    TicketTypesLocked,
+    // FR20, BR10: đã phát sinh đặt vé nên không xóa được, chỉ hủy.
+    HasSales
 }
 
 public sealed record EventResult<T>(
@@ -358,6 +360,15 @@ public interface IEventService
 
     /// <summary>FR19: Paused → Published. Công khai và mở bán lại.</summary>
     Task<EventResult<ManagedEventResponse>> ResumeAsync(
+        Guid eventId,
+        Guid currentUserId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// FR20, BR10: xóa hẳn sự kiện chưa phát sinh đặt vé (mọi trạng thái).
+    /// Thành công trả Data = null.
+    /// </summary>
+    Task<EventResult<ManagedEventResponse>> DeleteAsync(
         Guid eventId,
         Guid currentUserId,
         CancellationToken cancellationToken = default);

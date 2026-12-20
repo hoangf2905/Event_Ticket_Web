@@ -422,6 +422,86 @@ public sealed class EventLifecycleApiTests : IAsyncLifetime
         Assert.Equal(1, await db.TicketTypes.CountAsync(x => x.EventId == eventId));
     }
 
+    // FR20, BR10: xóa sự kiện chưa phát sinh đặt vé, kèm toàn bộ dữ liệu con.
+    [Fact]
+    public async Task Delete_event_without_sales_removes_it_and_children()
+    {
+        var org = await CreateOrganizationAsync();
+        var eventId = await CreateDraftAsync(org);
+        Assert.Equal(HttpStatusCode.OK,
+            (await SendAsync(HttpMethod.Post, $"/api/events/{eventId}/submit", org.OwnerToken)).StatusCode);
+        var (_, fanEmail) = await CreateUserAsync("fan");
+        var staffMemberId = await GetStaffMemberIdAsync(org.Id);
+        await using (var seed = _factory.Services.CreateAsyncScope())
+        {
+            var db = seed.ServiceProvider.GetRequiredService<EventGoDbContext>();
+            var customerId = await db.Users.Where(x => x.Email == fanEmail).Select(x => x.Id).SingleAsync();
+            db.SavedEvents.Add(new SavedEvent { UserId = customerId, EventId = eventId });
+            db.EventStaffAssignments.Add(new EventStaffAssignment
+            {
+                EventId = eventId,
+                OrganizationMemberId = staffMemberId,
+                AssignedByUserId = org.OwnerId,
+                AssignedAt = DateTimeOffset.UtcNow
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var deleted = await SendAsync(HttpMethod.Delete, $"/api/events/{eventId}", org.ManagerToken);
+
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var check = scope.ServiceProvider.GetRequiredService<EventGoDbContext>();
+        Assert.False(await check.Events.AnyAsync(x => x.Id == eventId));
+        Assert.False(await check.TicketTypes.AnyAsync(x => x.EventId == eventId));
+        Assert.False(await check.EventApprovalHistories.AnyAsync(x => x.EventId == eventId));
+        Assert.False(await check.SavedEvents.AnyAsync(x => x.EventId == eventId));
+        Assert.False(await check.EventStaffAssignments.AnyAsync(x => x.EventId == eventId));
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await SendAsync(HttpMethod.Delete, $"/api/events/{eventId}", org.OwnerToken)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Delete_event_with_reservation_returns_409()
+    {
+        var org = await CreateOrganizationAsync();
+        var eventId = await SeedEventAsync(org.Id, org.OwnerId, "Đã có người đặt", EventStatus.Published);
+        var (_, ticketTypeId) = await GetSlugAndTicketTypeAsync(eventId);
+        var (buyerToken, _) = await CreateUserAsync("buyer");
+        Assert.Equal(HttpStatusCode.Created, (await ReserveAsync(buyerToken, eventId, ticketTypeId)).StatusCode);
+
+        var deleted = await SendAsync(HttpMethod.Delete, $"/api/events/{eventId}", org.OwnerToken);
+
+        Assert.Equal(HttpStatusCode.Conflict, deleted.StatusCode);
+        var json = await ReadJsonAsync(deleted);
+        Assert.Equal("EVENT_HAS_SALES", json.GetProperty("error").GetProperty("code").GetString());
+        Assert.Equal(
+            "Sự kiện đã phát sinh đặt vé, không thể xóa. Hãy dùng chức năng Hủy sự kiện.",
+            json.GetProperty("message").GetString());
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<EventGoDbContext>();
+        Assert.True(await db.Events.AnyAsync(x => x.Id == eventId));
+    }
+
+    [Fact]
+    public async Task Non_manager_cannot_delete()
+    {
+        var org = await CreateOrganizationAsync();
+        var eventId = await CreateDraftAsync(org);
+        var (outsiderToken, _) = await CreateUserAsync("outsider");
+
+        await AssertMessageAsync(
+            await SendAsync(HttpMethod.Delete, $"/api/events/{eventId}", org.StaffToken),
+            HttpStatusCode.Forbidden);
+        await AssertMessageAsync(
+            await SendAsync(HttpMethod.Delete, $"/api/events/{eventId}", outsiderToken),
+            HttpStatusCode.NotFound);
+
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<EventGoDbContext>();
+        Assert.True(await db.Events.AnyAsync(x => x.Id == eventId));
+    }
+
     // Duyệt là xuất bản ngay, nên phải còn loại vé đang mở như khi xuất bản.
     [Fact]
     public async Task Approve_without_active_ticket_type_returns_400_and_stays_pending()

@@ -420,6 +420,57 @@ public sealed class EventService : IEventService
             cancellationToken);
     }
 
+    public async Task<EventResult<ManagedEventResponse>> DeleteAsync(
+        Guid eventId,
+        Guid currentUserId,
+        CancellationToken cancellationToken = default)
+    {
+        var accessError = await CheckEventAccessAsync(eventId, currentUserId, cancellationToken);
+        if (accessError != EventError.None)
+        {
+            return new(null, accessError);
+        }
+
+        // Serializable: không để giữ chỗ mới chen vào giữa lúc kiểm tra và xóa.
+        await using var transaction = await _dbContext.Database.BeginTransactionAsync(
+            System.Data.IsolationLevel.Serializable,
+            cancellationToken);
+        try
+        {
+            if (await HasSalesAsync(eventId, cancellationToken))
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                return new(null, EventError.HasSales);
+            }
+
+            // Các khóa ngoại đều NoAction: xóa bảng con trước.
+            await _dbContext.EventStaffAssignments.Where(x => x.EventId == eventId).ExecuteDeleteAsync(cancellationToken);
+            await _dbContext.SavedEvents.Where(x => x.EventId == eventId).ExecuteDeleteAsync(cancellationToken);
+            await _dbContext.EventImages.Where(x => x.EventId == eventId).ExecuteDeleteAsync(cancellationToken);
+            await _dbContext.EventDocuments.Where(x => x.EventId == eventId).ExecuteDeleteAsync(cancellationToken);
+            await _dbContext.EventApprovalHistories.Where(x => x.EventId == eventId).ExecuteDeleteAsync(cancellationToken);
+            await _dbContext.TicketTypes.Where(x => x.EventId == eventId).ExecuteDeleteAsync(cancellationToken);
+            await _dbContext.Events.Where(x => x.Id == eventId).ExecuteDeleteAsync(cancellationToken);
+
+            await transaction.CommitAsync(cancellationToken);
+        }
+        catch (Exception exception) when (exception is DbUpdateException or System.Data.Common.DbException)
+        {
+            // Giữ chỗ vừa được tạo (vướng khóa ngoại) hoặc xung đột khóa.
+            await transaction.RollbackAsync(cancellationToken);
+            return new(null, EventError.HasSales);
+        }
+
+        return new(null, EventError.None);
+    }
+
+    private async Task<bool> HasSalesAsync(Guid eventId, CancellationToken cancellationToken) =>
+        await _dbContext.Reservations.AnyAsync(x => x.EventId == eventId, cancellationToken)
+        || await _dbContext.Orders.AnyAsync(x => x.EventId == eventId, cancellationToken)
+        || await _dbContext.TicketTypes.AnyAsync(
+            x => x.EventId == eventId && (x.SoldQuantity > 0 || x.ReservedQuantity > 0),
+            cancellationToken);
+
     public async Task<EventResult<ManagedEventResponse>> CancelAsync(
         Guid eventId,
         Guid currentUserId,
