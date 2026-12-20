@@ -84,10 +84,12 @@ public interface IEventCategoryService
         CancellationToken cancellationToken = default);
 
     Task<EventCategoryResult> CreateAsync(
+        Guid actorUserId,
         CreateEventCategoryRequest request,
         CancellationToken cancellationToken = default);
 
     Task<EventCategoryResult> UpdateAsync(
+        Guid actorUserId,
         Guid categoryId,
         UpdateEventCategoryRequest request,
         CancellationToken cancellationToken = default);
@@ -99,6 +101,7 @@ public interface IEventCategoryService
     /// sự kiện để chọn category đã tắt.
     /// </summary>
     Task<EventCategoryResult> SetStatusAsync(
+        Guid actorUserId,
         Guid categoryId,
         bool isActive,
         CancellationToken cancellationToken = default);

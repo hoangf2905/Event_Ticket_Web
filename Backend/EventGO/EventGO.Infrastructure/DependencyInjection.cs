@@ -1,6 +1,8 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
+using EventGO.Application.Auditing;
 using EventGO.Application.Authentication;
+using EventGO.Infrastructure.Auditing;
 using EventGO.Infrastructure.Authentication;
 using EventGO.Infrastructure.Identity;
 using EventGO.Infrastructure.Persistence;
@@ -186,6 +188,9 @@ public static class DependencyInjection
         services.AddOptions<PasswordResetEmailOptions>()
             .Bind(configuration.GetSection(
                 PasswordResetEmailOptions.SectionName));
+        services.AddHttpContextAccessor();
+        services.AddScoped<IAdminAuditLogger, AdminAuditLogger>();
+        services.AddScoped<IAdminAuditLogQueryService, AdminAuditLogQueryService>();
         services.AddScoped<IOrganizationAuthorizer, OrganizationAuthorizer>();
         services.AddScoped<IOrganizationService, OrganizationService>();
         services.AddScoped<IEventStaffService, EventStaffService>();

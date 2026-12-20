@@ -257,6 +257,27 @@ export interface AdminUserResponse {
   createdAt: string;
 }
 
+/** Một dòng nhật ký thao tác quản trị (GET /api/admin/audit-logs) */
+export interface AdminAuditLogItem {
+  id: string;
+  actorUserId: string;
+  actorEmail: string;
+  actorName: string;
+  /** Ví dụ: event.approve, user.assign-role, category.create */
+  action: string;
+  targetType: string;
+  targetId: string;
+  /** JSON giá trị trước thay đổi (null khi tạo mới) */
+  beforeJson: string | null;
+  /** JSON giá trị sau thay đổi */
+  afterJson: string | null;
+  reason: string | null;
+  ipAddress: string | null;
+  /** Mã tra cứu request (header X-Correlation-Id), dùng để tìm log máy chủ */
+  correlationId: string | null;
+  createdAt: string;
+}
+
 // ---------- Legacy frontend-only types (kept for backward compat) ----------
 export interface EventItem {
   id: number;

@@ -1,3 +1,4 @@
+using EventGO.Application.Auditing;
 using EventGO.Application.Events;
 using EventGO.Domain.Entities;
 using EventGO.Domain.Enums;
@@ -10,11 +11,16 @@ public sealed class EventReviewService : IEventReviewService
 {
     private readonly EventGoDbContext _dbContext;
     private readonly TimeProvider _timeProvider;
+    private readonly IAdminAuditLogger _auditLogger;
 
-    public EventReviewService(EventGoDbContext dbContext, TimeProvider timeProvider)
+    public EventReviewService(
+        EventGoDbContext dbContext,
+        TimeProvider timeProvider,
+        IAdminAuditLogger auditLogger)
     {
         _dbContext = dbContext;
         _timeProvider = timeProvider;
+        _auditLogger = auditLogger;
     }
 
     public async Task<List<ManagedEventResponse>> GetForReviewAsync(
@@ -121,6 +127,16 @@ public sealed class EventReviewService : IEventReviewService
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
+        // Ghi chú duyệt gần nhất (cùng cách EventReadModel tính LastReviewNote),
+        // đọc trước khi thêm dòng lịch sử mới để làm giá trị "trước" của nhật ký.
+        var previousReviewNote = (await _dbContext.EventApprovalHistories
+                .AsNoTracking()
+                .Where(x => x.EventId == evt.Id
+                    && x.FromStatus == EventStatus.PendingApproval)
+                .Select(x => new { x.Note, x.CreatedAt })
+                .ToListAsync(cancellationToken))
+            .MaxBy(x => x.CreatedAt)?.Note;
+
         _dbContext.EventApprovalHistories.Add(new EventApprovalHistory
         {
             EventId = evt.Id,
@@ -130,6 +146,17 @@ public sealed class EventReviewService : IEventReviewService
             Note = note,
             CreatedAt = now
         });
+
+        _auditLogger.Add(
+            adminUserId,
+            evt.Status == EventStatus.Rejected
+                ? AdminAuditActions.EventReject
+                : AdminAuditActions.EventApprove,
+            AdminAuditTargets.Event,
+            evt.Id.ToString(),
+            new { status = fromStatus.ToString(), lastReviewNote = previousReviewNote },
+            new { status = evt.Status.ToString(), lastReviewNote = note },
+            evt.Status == EventStatus.Rejected ? note : null);
 
         try
         {

@@ -1,4 +1,5 @@
 using System.Data;
+using EventGO.Application.Auditing;
 using EventGO.Application.Authentication;
 using EventGO.Application.Authentication.Dtos;
 using EventGO.Domain.Enums;
@@ -15,13 +16,16 @@ public sealed class AccountAdministrationService
 {
     private readonly UserManager<ApplicationUser> _userManager;
     private readonly EventGoDbContext _dbContext;
+    private readonly IAdminAuditLogger _auditLogger;
 
     public AccountAdministrationService(
         UserManager<ApplicationUser> userManager,
-        EventGoDbContext dbContext)
+        EventGoDbContext dbContext,
+        IAdminAuditLogger auditLogger)
     {
         _userManager = userManager;
         _dbContext = dbContext;
+        _auditLogger = auditLogger;
     }
 
     public async Task<AdminUserResponse?> FindUserByEmailAsync(
@@ -126,6 +130,22 @@ public sealed class AccountAdministrationService
                 }
             }
 
+            // Lưu cùng SaveChanges của UpdateSecurityStampAsync bên dưới,
+            // trong transaction đang mở.
+            var rolesAfter = currentRoles
+                .Except(rolesToRemove, StringComparer.OrdinalIgnoreCase)
+                .Append(canonicalRole)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Order(StringComparer.Ordinal)
+                .ToArray();
+            _auditLogger.Add(
+                actorUserId,
+                AdminAuditActions.UserAssignRole,
+                AdminAuditTargets.User,
+                targetUserId.ToString(),
+                new { roles = currentRoles.Order(StringComparer.Ordinal).ToArray() },
+                new { roles = rolesAfter });
+
             var stampResult = await _userManager.UpdateSecurityStampAsync(user);
             if (!stampResult.Succeeded)
             {
@@ -186,6 +206,14 @@ public sealed class AccountAdministrationService
                 await transaction.RollbackAsync(cancellationToken);
                 return new(guardError);
             }
+
+            _auditLogger.Add(
+                actorUserId,
+                AdminAuditActions.UserUpdateStatus,
+                AdminAuditTargets.User,
+                targetUserId.ToString(),
+                new { isActive = user.IsActive },
+                new { isActive });
 
             user.IsActive = isActive;
             user.SecurityStamp = Guid.NewGuid().ToString();
