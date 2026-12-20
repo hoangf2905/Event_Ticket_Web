@@ -1,4 +1,5 @@
 using EventGO.API.Contracts;
+using EventGO.API.Extensions;
 using EventGO.Application.Authentication;
 using EventGO.Application.Events;
 using Microsoft.AspNetCore.Authorization;
@@ -51,7 +52,12 @@ public sealed class EventCategoriesController : ControllerBase
         [FromBody] CreateEventCategoryRequest request,
         CancellationToken cancellationToken)
     {
-        var result = await _categoryService.CreateAsync(request, cancellationToken);
+        if (User.GetUserId() is not { } adminUserId)
+        {
+            return Unauthorized();
+        }
+
+        var result = await _categoryService.CreateAsync(adminUserId, request, cancellationToken);
         return result.Error == EventCategoryError.None
             ? StatusCode(StatusCodes.Status201Created, result.Data)
             : Error(result);
@@ -69,7 +75,12 @@ public sealed class EventCategoriesController : ControllerBase
         [FromBody] UpdateEventCategoryRequest request,
         CancellationToken cancellationToken)
     {
-        var result = await _categoryService.UpdateAsync(id, request, cancellationToken);
+        if (User.GetUserId() is not { } adminUserId)
+        {
+            return Unauthorized();
+        }
+
+        var result = await _categoryService.UpdateAsync(adminUserId, id, request, cancellationToken);
         return result.Error == EventCategoryError.None
             ? Ok(result.Data)
             : Error(result);
@@ -91,7 +102,13 @@ public sealed class EventCategoriesController : ControllerBase
         [FromBody] UpdateEventCategoryStatusRequest request,
         CancellationToken cancellationToken)
     {
+        if (User.GetUserId() is not { } adminUserId)
+        {
+            return Unauthorized();
+        }
+
         var result = await _categoryService.SetStatusAsync(
+            adminUserId,
             id,
             request.IsActive!.Value,
             cancellationToken);

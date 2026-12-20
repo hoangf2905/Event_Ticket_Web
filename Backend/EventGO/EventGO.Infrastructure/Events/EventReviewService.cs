@@ -1,3 +1,4 @@
+using EventGO.Application.Auditing;
 using EventGO.Application.Events;
 using EventGO.Domain.Entities;
 using EventGO.Domain.Enums;
@@ -10,11 +11,16 @@ public sealed class EventReviewService : IEventReviewService
 {
     private readonly EventGoDbContext _dbContext;
     private readonly TimeProvider _timeProvider;
+    private readonly IAdminAuditLogger _auditLogger;
 
-    public EventReviewService(EventGoDbContext dbContext, TimeProvider timeProvider)
+    public EventReviewService(
+        EventGoDbContext dbContext,
+        TimeProvider timeProvider,
+        IAdminAuditLogger auditLogger)
     {
         _dbContext = dbContext;
         _timeProvider = timeProvider;
+        _auditLogger = auditLogger;
     }
 
     public async Task<List<ManagedEventResponse>> GetForReviewAsync(
@@ -130,6 +136,17 @@ public sealed class EventReviewService : IEventReviewService
             Note = note,
             CreatedAt = now
         });
+
+        _auditLogger.Add(
+            adminUserId,
+            evt.Status == EventStatus.Rejected
+                ? AdminAuditActions.EventReject
+                : AdminAuditActions.EventApprove,
+            AdminAuditTargets.Event,
+            evt.Id.ToString(),
+            new { status = fromStatus.ToString() },
+            new { status = evt.Status.ToString(), note },
+            evt.Status == EventStatus.Rejected ? note : null);
 
         try
         {

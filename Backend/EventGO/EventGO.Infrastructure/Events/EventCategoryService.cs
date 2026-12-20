@@ -1,3 +1,4 @@
+using EventGO.Application.Auditing;
 using EventGO.Application.Events;
 using EventGO.Domain.Entities;
 using EventGO.Domain.Enums;
@@ -10,11 +11,16 @@ public sealed class EventCategoryService : IEventCategoryService
 {
     private readonly EventGoDbContext _dbContext;
     private readonly TimeProvider _timeProvider;
+    private readonly IAdminAuditLogger _auditLogger;
 
-    public EventCategoryService(EventGoDbContext dbContext, TimeProvider timeProvider)
+    public EventCategoryService(
+        EventGoDbContext dbContext,
+        TimeProvider timeProvider,
+        IAdminAuditLogger auditLogger)
     {
         _dbContext = dbContext;
         _timeProvider = timeProvider;
+        _auditLogger = auditLogger;
     }
 
     public Task<List<EventCategoryResponse>> GetAsync(
@@ -35,6 +41,7 @@ public sealed class EventCategoryService : IEventCategoryService
             .ToListAsync(cancellationToken);
 
     public async Task<EventCategoryResult> CreateAsync(
+        Guid actorUserId,
         CreateEventCategoryRequest request,
         CancellationToken cancellationToken = default)
     {
@@ -60,11 +67,19 @@ public sealed class EventCategoryService : IEventCategoryService
             IsActive = true
         };
         _dbContext.EventCategories.Add(category);
+        _auditLogger.Add(
+            actorUserId,
+            AdminAuditActions.CategoryCreate,
+            AdminAuditTargets.EventCategory,
+            category.Id.ToString(),
+            before: null,
+            after: Snapshot(category));
 
         return await SaveAsync(category, cancellationToken);
     }
 
     public async Task<EventCategoryResult> UpdateAsync(
+        Guid actorUserId,
         Guid categoryId,
         UpdateEventCategoryRequest request,
         CancellationToken cancellationToken = default)
@@ -83,14 +98,23 @@ public sealed class EventCategoryService : IEventCategoryService
             return new(null, EventCategoryError.DuplicateSlug);
         }
 
+        var before = Snapshot(category);
         category.Name = request.Name.Trim();
         category.Slug = slug;
         category.Description = request.Description?.Trim() ?? string.Empty;
+        _auditLogger.Add(
+            actorUserId,
+            AdminAuditActions.CategoryUpdate,
+            AdminAuditTargets.EventCategory,
+            category.Id.ToString(),
+            before,
+            Snapshot(category));
 
         return await SaveAsync(category, cancellationToken);
     }
 
     public async Task<EventCategoryResult> SetStatusAsync(
+        Guid actorUserId,
         Guid categoryId,
         bool isActive,
         CancellationToken cancellationToken = default)
@@ -124,7 +148,15 @@ public sealed class EventCategoryService : IEventCategoryService
             }
         }
 
+        var before = Snapshot(category);
         category.IsActive = isActive;
+        _auditLogger.Add(
+            actorUserId,
+            AdminAuditActions.CategoryUpdateStatus,
+            AdminAuditTargets.EventCategory,
+            category.Id.ToString(),
+            before,
+            Snapshot(category));
         await _dbContext.SaveChangesAsync(cancellationToken);
 
         return new(Map(category), EventCategoryError.None);
@@ -155,6 +187,13 @@ public sealed class EventCategoryService : IEventCategoryService
 
         return new(Map(category), EventCategoryError.None);
     }
+
+    private static object Snapshot(EventCategory category) => new
+    {
+        name = category.Name,
+        slug = category.Slug,
+        isActive = category.IsActive
+    };
 
     private static EventCategoryResponse Map(EventCategory category) => new()
     {
