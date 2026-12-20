@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using EventGO.Domain.Entities;
 using EventGO.Domain.Enums;
 
 namespace EventGO.Application.Events;
@@ -17,7 +18,9 @@ public enum EventError
     // Dữ liệu vừa bị người khác thay đổi.
     Conflict,
     // Đã có vé được giữ chỗ/bán: chưa có chính sách hoàn tiền nên không được hủy.
-    TicketsSold
+    TicketsSold,
+    // Sự kiện đã xuất bản: hạng vé chỉ sửa qua API hạng vé (FR23).
+    TicketTypesLocked
 }
 
 public sealed record EventResult<T>(
@@ -44,20 +47,40 @@ public static class EventStatusTransitions
         [EventStatus.Rejected] = [EventStatus.PendingApproval],
         // Dữ liệu cũ (luồng trước BR01): đã duyệt, chờ BTC xuất bản.
         [EventStatus.Approved] = [EventStatus.Published, EventStatus.Cancelled],
-        [EventStatus.Published] = [EventStatus.Completed, EventStatus.Cancelled, EventStatus.Paused],
+        // FR17: sửa thông tin quan trọng thì quay lại chờ duyệt.
+        [EventStatus.Published] = [EventStatus.Completed, EventStatus.Cancelled, EventStatus.Paused, EventStatus.PendingApproval],
         // FR19: tạm dừng bán; mở lại, hủy hoặc kết thúc.
-        [EventStatus.Paused] = [EventStatus.Published, EventStatus.Cancelled, EventStatus.Completed]
+        [EventStatus.Paused] = [EventStatus.Published, EventStatus.Cancelled, EventStatus.Completed, EventStatus.PendingApproval]
     };
 
     public static bool CanTransition(EventStatus from, EventStatus to) =>
         Allowed.TryGetValue(from, out var targets) && targets.Contains(to);
 
     /// <summary>
-    /// Chỉ sửa được khi sự kiện chưa gửi duyệt hoặc bị từ chối. Sau khi duyệt
-    /// chưa có chính sách sửa (vé có thể đã bán), nên không cho sửa.
+    /// Sửa được khi nháp, bị từ chối, hoặc đã xuất bản/tạm dừng (FR17: sửa
+    /// thông tin quan trọng thì phải duyệt lại, xem EventChangePolicy).
     /// </summary>
     public static bool IsEditable(EventStatus status) =>
-        status is EventStatus.Draft or EventStatus.Rejected;
+        status is EventStatus.Draft or EventStatus.Rejected
+            or EventStatus.Published or EventStatus.Paused;
+}
+
+/// <summary>FR17, BR02: sửa thông tin nào của sự kiện đã xuất bản thì phải duyệt lại.</summary>
+public static class EventChangePolicy
+{
+    public const string ReapprovalNote = "BTC sửa thông tin quan trọng, chờ duyệt lại.";
+
+    /// <summary>
+    /// True khi đổi tên, thể loại, thời gian hoặc địa điểm. Mô tả, ảnh sửa tự do.
+    /// </summary>
+    public static bool RequiresReapproval(Event current, EventDetailsRequest request) =>
+        !string.Equals(current.Title, request.Title.Trim(), StringComparison.Ordinal)
+        || current.CategoryId != request.CategoryId
+        || current.StartsAt != request.StartsAt
+        || current.EndsAt != request.EndsAt
+        || !string.Equals(current.VenueName, request.VenueName.Trim(), StringComparison.Ordinal)
+        || !string.Equals(current.Address, request.Address.Trim(), StringComparison.Ordinal)
+        || !string.Equals(current.City, request.City.Trim(), StringComparison.Ordinal);
 }
 
 public class TicketTypeRequest

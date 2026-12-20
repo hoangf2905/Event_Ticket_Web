@@ -301,6 +301,11 @@ internal static class EventErrorResponses
                 "Trạng thái hiện tại của sự kiện không cho phép thao tác này.")),
             EventError.Conflict => controller.Conflict(new MessageResponse(
                 "Sự kiện vừa được cập nhật bởi người khác. Vui lòng tải lại.")),
+            EventError.TicketTypesLocked => controller.BadRequest(new
+            {
+                error = new { code = "TICKET_TYPES_LOCKED" },
+                message = "Sự kiện đã xuất bản: chỉnh hạng vé qua API hạng vé."
+            }),
             EventError.TicketsSold => controller.Conflict(new MessageResponse(
                 "Sự kiện đã có vé được giữ chỗ hoặc bán. Chưa có chính sách hoàn tiền nên không thể hủy.")),
             _ => controller.StatusCode(

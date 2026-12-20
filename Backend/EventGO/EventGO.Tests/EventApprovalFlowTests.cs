@@ -199,9 +199,9 @@ public sealed class EventApprovalFlowTests : IAsyncLifetime
         Assert.DoesNotContain("lastReviewNote", publicJson);
         Assert.Equal(1, (await ReadJsonAsync(await _client.GetAsync("/api/events"))).GetArrayLength());
 
-        // Đã công khai thì không sửa tự do được nữa.
+        // FR17: đã công khai vẫn sửa được, nhưng hạng vé phải sửa qua API hạng vé.
         Assert.Equal(
-            HttpStatusCode.Conflict,
+            HttpStatusCode.BadRequest,
             (await SendAsync(HttpMethod.Put, $"/api/events/{eventId}", customerToken, EventRequest("Đổi tên"))).StatusCode);
 
         // Lịch sử đầy đủ: gửi → từ chối → gửi lại → duyệt (xuất bản).

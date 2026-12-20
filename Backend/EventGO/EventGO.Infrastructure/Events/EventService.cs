@@ -158,10 +158,18 @@ public sealed class EventService : IEventService
         var evt = await _dbContext.Events
             .SingleAsync(x => x.Id == eventId, cancellationToken);
 
-        // Đang chờ duyệt hoặc đã duyệt/công khai: không sửa tự do được.
+        // Đang chờ duyệt, đã hủy, đã kết thúc...: không sửa được.
         if (!EventStatusTransitions.IsEditable(evt.Status))
         {
             return new(null, EventError.InvalidStatus);
+        }
+
+        // Đã xuất bản/tạm dừng: có thể đã bán vé nên hạng vé chỉ sửa qua API
+        // hạng vé (có kiểm tra số đã bán).
+        var isPublic = evt.Status is EventStatus.Published or EventStatus.Paused;
+        if (isPublic && request.TicketTypes is not null)
+        {
+            return new(null, EventError.TicketTypesLocked);
         }
 
         // Không gửi loại vé: các loại vé hiện có vẫn phải hợp lệ với thời gian mới.
@@ -193,6 +201,10 @@ public sealed class EventService : IEventService
             return new(null, EventError.CategoryNotFound);
         }
 
+        // FR17, BR02: đổi thông tin quan trọng thì ngừng bán, chờ duyệt lại.
+        // Vé đã bán vẫn hợp lệ (soát vé chỉ chặn sự kiện đã hủy).
+        var requiresReapproval = isPublic && EventChangePolicy.RequiresReapproval(evt, request);
+
         await using var transaction =
             await _dbContext.Database.BeginTransactionAsync(cancellationToken);
 
@@ -202,6 +214,13 @@ public sealed class EventService : IEventService
             evt.CategoryId = request.CategoryId;
             evt.UpdatedAt = now;
             ApplyFields(evt, request);
+
+            if (requiresReapproval)
+            {
+                var fromStatus = evt.Status;
+                evt.Status = EventStatus.PendingApproval;
+                AddHistory(evt, fromStatus, currentUserId, EventChangePolicy.ReapprovalNote, now);
+            }
 
             if (request.DetailImages is not null)
             {
@@ -242,7 +261,15 @@ public sealed class EventService : IEventService
             return new(null, EventError.Conflict);
         }
 
-        return new(await LoadManagedAsync(evt.Id, cancellationToken), EventError.None);
+        var response = await LoadManagedAsync(evt.Id, cancellationToken);
+        if (requiresReapproval)
+        {
+            await _notifier.NotifyAdminsAsync(
+                ToNotification(response, isResubmission: true),
+                cancellationToken);
+        }
+
+        return new(response, EventError.None);
     }
 
     public async Task<EventResult<ManagedEventResponse>> SubmitAsync(
