@@ -1,3 +1,5 @@
+using System.ComponentModel.DataAnnotations;
+
 namespace EventGO.Application.Auditing;
 
 /// <summary>Tên thao tác quản trị ghi vào nhật ký (FR70).</summary>
@@ -40,4 +42,63 @@ public interface IAdminAuditLogger
         object? before,
         object? after,
         string? reason = null);
+}
+
+/// <summary>Bộ lọc tra cứu nhật ký quản trị (UC27-3A). Tham số query camelCase.</summary>
+public sealed class AdminAuditLogQuery : IValidatableObject
+{
+    public const int DefaultPageSize = 20;
+    public const int MaxPageSize = 100;
+
+    public Guid? ActorUserId { get; set; }
+
+    [StringLength(100)]
+    public string? Action { get; set; }
+
+    [StringLength(50)]
+    public string? TargetType { get; set; }
+
+    [StringLength(64)]
+    public string? TargetId { get; set; }
+
+    public DateTimeOffset? From { get; set; }
+
+    public DateTimeOffset? To { get; set; }
+
+    [Range(1, 100_000)]
+    public int Page { get; set; } = 1;
+
+    [Range(1, MaxPageSize)]
+    public int PageSize { get; set; } = DefaultPageSize;
+
+    public IEnumerable<ValidationResult> Validate(
+        ValidationContext validationContext)
+    {
+        if (From > To)
+        {
+            yield return new("Thời điểm bắt đầu phải trước thời điểm kết thúc.", [nameof(From)]);
+        }
+    }
+}
+
+public sealed record AdminAuditLogResponse(
+    Guid Id,
+    Guid ActorUserId,
+    string ActorEmail,
+    string ActorName,
+    string Action,
+    string TargetType,
+    string TargetId,
+    string? BeforeJson,
+    string? AfterJson,
+    string? Reason,
+    string? IpAddress,
+    DateTimeOffset CreatedAt);
+
+public interface IAdminAuditLogQueryService
+{
+    /// <summary>Mới nhất lên đầu; TotalCount là tổng trước khi phân trang.</summary>
+    Task<(List<AdminAuditLogResponse> Items, int TotalCount)> SearchAsync(
+        AdminAuditLogQuery query,
+        CancellationToken cancellationToken = default);
 }

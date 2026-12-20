@@ -52,8 +52,8 @@ public sealed class AdminAuditLogApiTests : IAsyncLifetime
     [Fact]
     public async Task Approving_event_writes_audit_with_before_after()
     {
-        var (creatorToken, _) = await CreateUserAsync("audit-creator");
-        var (adminToken, adminId) = await CreateUserAsync("audit-admin", SystemRoles.PlatformAdmin);
+        var (creatorToken, _, _) = await CreateUserAsync("audit-creator");
+        var (adminToken, adminId, _) = await CreateUserAsync("audit-admin", SystemRoles.PlatformAdmin);
         var eventId = await CreatePendingEventAsync(creatorToken);
 
         var approve = await SendAsync(
@@ -74,8 +74,8 @@ public sealed class AdminAuditLogApiTests : IAsyncLifetime
     [Fact]
     public async Task Assign_role_audit_records_old_and_new_roles()
     {
-        var (_, customerId) = await CreateUserAsync("audit-target");
-        var (adminToken, adminId) = await CreateUserAsync("audit-admin", SystemRoles.PlatformAdmin);
+        var (_, customerId, _) = await CreateUserAsync("audit-target");
+        var (adminToken, adminId, _) = await CreateUserAsync("audit-admin", SystemRoles.PlatformAdmin);
 
         var assign = await SendAsync(
             HttpMethod.Put,
@@ -99,8 +99,8 @@ public sealed class AdminAuditLogApiTests : IAsyncLifetime
     [Fact]
     public async Task Update_status_audit_records_is_active_change()
     {
-        var (_, customerId) = await CreateUserAsync("audit-lock");
-        var (adminToken, _) = await CreateUserAsync("audit-admin", SystemRoles.PlatformAdmin);
+        var (_, customerId, _) = await CreateUserAsync("audit-lock");
+        var (adminToken, _, _) = await CreateUserAsync("audit-admin", SystemRoles.PlatformAdmin);
 
         var lockResponse = await SendAsync(
             HttpMethod.Put,
@@ -120,7 +120,7 @@ public sealed class AdminAuditLogApiTests : IAsyncLifetime
     [Fact]
     public async Task Failed_admin_action_writes_nothing()
     {
-        var (adminToken, _) = await CreateUserAsync("audit-admin", SystemRoles.PlatformAdmin);
+        var (adminToken, _, _) = await CreateUserAsync("audit-admin", SystemRoles.PlatformAdmin);
 
         var approve = await SendAsync(
             HttpMethod.Post, $"/api/admin/events/{Guid.NewGuid()}/approve", adminToken, new { });
@@ -134,7 +134,7 @@ public sealed class AdminAuditLogApiTests : IAsyncLifetime
     [Fact]
     public async Task Category_create_audit_has_new_id()
     {
-        var (adminToken, _) = await CreateUserAsync("audit-admin", SystemRoles.PlatformAdmin);
+        var (adminToken, _, _) = await CreateUserAsync("audit-admin", SystemRoles.PlatformAdmin);
 
         var create = await SendAsync(
             HttpMethod.Post,
@@ -152,6 +152,73 @@ public sealed class AdminAuditLogApiTests : IAsyncLifetime
         Assert.Equal(categoryId.ToString(), log.TargetId);
         Assert.Null(log.BeforeJson);
         Assert.Contains("\"name\":\"Ẩm thực\"", log.AfterJson);
+    }
+
+    [Fact]
+    public async Task Customer_gets_403_on_audit_logs()
+    {
+        var (customerToken, _, _) = await CreateUserAsync("audit-customer");
+
+        var response = await SendAsync(HttpMethod.Get, "/api/admin/audit-logs", customerToken);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Lists_newest_first_and_filters_by_action_and_target()
+    {
+        var (creatorToken, _, _) = await CreateUserAsync("audit-creator");
+        var (adminToken, adminId, adminEmail) = await CreateUserAsync("audit-admin", SystemRoles.PlatformAdmin);
+        var approvedId = await CreatePendingEventAsync(creatorToken);
+        var rejectedId = await CreatePendingEventAsync(creatorToken);
+
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(
+            HttpMethod.Post, $"/api/admin/events/{approvedId}/approve", adminToken, new { })).StatusCode);
+        await Task.Delay(20);
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(
+            HttpMethod.Post, $"/api/admin/events/{rejectedId}/reject", adminToken, new { note = "Thiếu ảnh." })).StatusCode);
+
+        var all = await SendAsync(HttpMethod.Get, "/api/admin/audit-logs", adminToken);
+        Assert.Equal(HttpStatusCode.OK, all.StatusCode);
+        Assert.Equal("2", all.Headers.GetValues("X-Total-Count").Single());
+        var allItems = await ReadJsonAsync(all);
+        Assert.Equal(2, allItems.GetArrayLength());
+        Assert.Equal("event.reject", allItems[0].GetProperty("action").GetString());
+        Assert.Equal("Thiếu ảnh.", allItems[0].GetProperty("reason").GetString());
+
+        var approvals = await ReadJsonAsync(await SendAsync(
+            HttpMethod.Get, "/api/admin/audit-logs?action=event.approve", adminToken));
+        var approval = Assert.Single(approvals.EnumerateArray());
+        Assert.Equal(adminEmail, approval.GetProperty("actorEmail").GetString());
+        Assert.Equal(adminId, approval.GetProperty("actorUserId").GetGuid());
+        Assert.Equal(approvedId.ToString(), approval.GetProperty("targetId").GetString());
+
+        var byTarget = await ReadJsonAsync(await SendAsync(
+            HttpMethod.Get, $"/api/admin/audit-logs?targetType=Event&targetId={rejectedId}", adminToken));
+        Assert.Equal("event.reject", Assert.Single(byTarget.EnumerateArray()).GetProperty("action").GetString());
+    }
+
+    [Fact]
+    public async Task Paging_and_invalid_page_size()
+    {
+        var (creatorToken, _, _) = await CreateUserAsync("audit-creator");
+        var (adminToken, _, _) = await CreateUserAsync("audit-admin", SystemRoles.PlatformAdmin);
+        for (var i = 0; i < 3; i++)
+        {
+            var eventId = await CreatePendingEventAsync(creatorToken);
+            Assert.Equal(HttpStatusCode.OK, (await SendAsync(
+                HttpMethod.Post, $"/api/admin/events/{eventId}/approve", adminToken, new { })).StatusCode);
+        }
+
+        var page2 = await SendAsync(HttpMethod.Get, "/api/admin/audit-logs?page=2&pageSize=2", adminToken);
+        Assert.Equal(HttpStatusCode.OK, page2.StatusCode);
+        Assert.Equal("3", page2.Headers.GetValues("X-Total-Count").Single());
+        Assert.Equal(1, (await ReadJsonAsync(page2)).GetArrayLength());
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await SendAsync(
+            HttpMethod.Get, "/api/admin/audit-logs?pageSize=101", adminToken)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await SendAsync(
+            HttpMethod.Get, "/api/admin/audit-logs?page=0", adminToken)).StatusCode);
     }
 
     // ───────────────────────── Helpers ─────────────────────────
@@ -188,7 +255,7 @@ public sealed class AdminAuditLogApiTests : IAsyncLifetime
         return (await ReadJsonAsync(response)).GetProperty("id").GetGuid();
     }
 
-    private async Task<(string Token, Guid UserId)> CreateUserAsync(
+    private async Task<(string Token, Guid UserId, string Email)> CreateUserAsync(
         string prefix,
         string role = SystemRoles.Customer)
     {
@@ -198,7 +265,7 @@ public sealed class AdminAuditLogApiTests : IAsyncLifetime
             "/api/auth/login",
             new { email, password = ValidPassword });
         login.EnsureSuccessStatusCode();
-        return ((await ReadJsonAsync(login)).GetProperty("accessToken").GetString()!, user.Id);
+        return ((await ReadJsonAsync(login)).GetProperty("accessToken").GetString()!, user.Id, email);
     }
 
     private async Task<HttpResponseMessage> SendAsync(

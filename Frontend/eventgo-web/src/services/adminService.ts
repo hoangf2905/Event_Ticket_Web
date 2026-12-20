@@ -1,5 +1,6 @@
-import { api } from "./api";
+import { api, apiWithHeaders } from "./api";
 import type {
+  AdminAuditLogItem,
   ManagedEventResponse,
   AdminUserResponse,
   EventCategoryResponse,
@@ -127,4 +128,38 @@ export function updateEventCategoryStatus(
     method: "PATCH",
     body: JSON.stringify({ isActive }),
   });
+}
+
+export interface AuditLogQueryParams {
+  actorUserId?: string;
+  action?: string;
+  targetType?: string;
+  targetId?: string;
+  /** ISO 8601 */
+  from?: string;
+  /** ISO 8601 */
+  to?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+/** Tra cứu nhật ký thao tác quản trị, mới nhất lên đầu (đọc header X-Total-Count) */
+export async function getAuditLogs(
+  params: AuditLogQueryParams = {},
+): Promise<{ items: AdminAuditLogItem[]; totalCount: number }> {
+  const qs = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null && String(value).trim() !== "") {
+      qs.set(key, String(value).trim());
+    }
+  }
+  const query = qs.toString();
+  const { data, headers } = await apiWithHeaders<AdminAuditLogItem[]>(
+    `/admin/audit-logs${query ? `?${query}` : ""}`,
+  );
+  const total = Number.parseInt(headers.get("X-Total-Count") ?? "", 10);
+  return {
+    items: data,
+    totalCount: Number.isFinite(total) && total >= 0 ? total : data.length,
+  };
 }

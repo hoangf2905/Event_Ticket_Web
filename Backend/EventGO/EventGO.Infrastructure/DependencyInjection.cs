@@ -190,6 +190,7 @@ public static class DependencyInjection
                 PasswordResetEmailOptions.SectionName));
         services.AddHttpContextAccessor();
         services.AddScoped<IAdminAuditLogger, AdminAuditLogger>();
+        services.AddScoped<IAdminAuditLogQueryService, AdminAuditLogQueryService>();
         services.AddScoped<IOrganizationAuthorizer, OrganizationAuthorizer>();
         services.AddScoped<IOrganizationService, OrganizationService>();
         services.AddScoped<IEventStaffService, EventStaffService>();
