@@ -1,4 +1,4 @@
-import { api } from "./api";
+import { api, apiWithHeaders } from "./api";
 import type {
   EventResponse,
   SavedEventResponse,
@@ -8,9 +8,71 @@ import type {
   SaveEventRequest,
 } from "../types";
 
+export interface EventSearchParams {
+  q?: string;
+  categoryId?: string;
+  city?: string;
+  from?: string;
+  to?: string;
+  minPrice?: number;
+  maxPrice?: number;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface EventSearchResult {
+  items: EventResponse[];
+  totalCount: number;
+  page: number;
+  pageSize: number;
+}
+
+function buildEventSearchQuery(params: EventSearchParams = {}): string {
+  const qs = new URLSearchParams();
+  if (params.q?.trim()) qs.set("q", params.q.trim());
+  if (params.categoryId) qs.set("categoryId", params.categoryId);
+  if (params.city?.trim()) qs.set("city", params.city.trim());
+  if (params.from) qs.set("from", params.from);
+  if (params.to) qs.set("to", params.to);
+  if (params.minPrice !== undefined && Number.isFinite(params.minPrice)) {
+    qs.set("minPrice", String(params.minPrice));
+  }
+  if (params.maxPrice !== undefined && Number.isFinite(params.maxPrice)) {
+    qs.set("maxPrice", String(params.maxPrice));
+  }
+  if (params.page !== undefined) qs.set("page", String(params.page));
+  if (params.pageSize !== undefined) qs.set("pageSize", String(params.pageSize));
+  const encoded = qs.toString();
+  return encoded ? `?${encoded}` : "";
+}
+
+/** Tìm kiếm & phân trang sự kiện đã công khai (đọc header X-Total-Count) */
+export async function searchPublishedEvents(
+  params: EventSearchParams = {},
+): Promise<EventSearchResult> {
+  const page = params.page ?? 1;
+  const pageSize = params.pageSize ?? 20;
+  const { data, headers } = await apiWithHeaders<EventResponse[]>(
+    `/events${buildEventSearchQuery(params)}`,
+  );
+  const rawTotal = headers.get("X-Total-Count");
+  const parsedTotal = rawTotal !== null ? Number.parseInt(rawTotal, 10) : NaN;
+  return {
+    items: data,
+    totalCount:
+      Number.isFinite(parsedTotal) && parsedTotal >= 0
+        ? parsedTotal
+        : data.length,
+    page,
+    pageSize,
+  };
+}
+
 /** Sự kiện đã được duyệt và còn diễn ra (public, no auth required) */
-export function getPublishedEvents(): Promise<EventResponse[]> {
-  return api<EventResponse[]>("/events");
+export function getPublishedEvents(
+  params?: EventSearchParams,
+): Promise<EventResponse[]> {
+  return api<EventResponse[]>(`/events${buildEventSearchQuery(params)}`);
 }
 
 /** Chi tiết sự kiện đã được duyệt theo id */

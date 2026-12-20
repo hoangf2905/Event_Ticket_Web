@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import AccountPanel from "../../components/AccountPanel";
 import {
   getPublishedEvents,
+  searchPublishedEvents,
   getEventCategories,
   getSavedEvents,
   saveEvent,
@@ -170,14 +171,38 @@ export const HomePage = () => {
   const [query, setQuery] = useState(urlQuery);
   const { isAuthenticated } = useAuthStore();
 
-  // API data
+  // API data (initial hero/discovery/categories)
   const [events, setEvents] = useState<EventResponse[]>([]);
   const [categories, setCategories] = useState<EventCategoryResponse[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // UI state
+  // Server-side search & pagination state
+  const PAGE_SIZE = 8;
   const [activeCategory, setActiveCategory] = useState("Tất cả");
+  const [selectedCategoryId, setSelectedCategoryId] = useState("");
+  const [cityInput, setCityInput] = useState("");
+  const [minPriceInput, setMinPriceInput] = useState("");
+  const [maxPriceInput, setMaxPriceInput] = useState("");
+  const [appliedFilters, setAppliedFilters] = useState<{
+    q: string;
+    categoryId: string;
+    city: string;
+    minPrice?: number;
+    maxPrice?: number;
+  }>({
+    q: urlQuery,
+    categoryId: "",
+    city: "",
+  });
+  const [filterValidationError, setFilterValidationError] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
+  const [searchEvents, setSearchEvents] = useState<EventResponse[]>([]);
+  const [totalCount, setTotalCount] = useState(0);
+  const [searchLoading, setSearchLoading] = useState(true);
+  const [searchError, setSearchError] = useState<string | null>(null);
+
+  // UI state
   const [likedIds, setLikedIds] = useState<string[]>([]);
   const savingIdsRef = useRef<Set<string>>(new Set());
   const [heroIndex, setHeroIndex] = useState(0);
@@ -188,6 +213,10 @@ export const HomePage = () => {
 
   useEffect(() => {
     setQuery(urlQuery);
+    setAppliedFilters((prev) =>
+      prev.q === urlQuery ? prev : { ...prev, q: urlQuery },
+    );
+    setPage(1);
   }, [urlQuery]);
 
   // Fetch data from API
@@ -212,6 +241,42 @@ export const HomePage = () => {
       cancelled = true;
     };
   }, []);
+
+  // Server-side search & pagination for #events
+  useEffect(() => {
+    let cancelled = false;
+    setSearchLoading(true);
+    setSearchError(null);
+
+    searchPublishedEvents({
+      q: appliedFilters.q || undefined,
+      categoryId: appliedFilters.categoryId || undefined,
+      city: appliedFilters.city || undefined,
+      minPrice: appliedFilters.minPrice,
+      maxPrice: appliedFilters.maxPrice,
+      page,
+      pageSize: PAGE_SIZE,
+    })
+      .then((res) => {
+        if (cancelled) return;
+        setSearchEvents(res.items);
+        setTotalCount(res.totalCount);
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        setSearchError(
+          (err as { message?: string })?.message ??
+            "Không thể tìm kiếm sự kiện.",
+        );
+      })
+      .finally(() => {
+        if (!cancelled) setSearchLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [appliedFilters, page]);
 
   // Load saved wishlist event IDs when authenticated
   useEffect(() => {
@@ -257,16 +322,77 @@ export const HomePage = () => {
     });
   }, [categories, events]);
 
-  const visibleEvents = useMemo(() => {
-    return events.filter((event) => {
-      const categoryMatch =
-        activeCategory === "Tất cả" || event.categoryName === activeCategory;
-      const searchMatch = `${event.title} ${event.venueName} ${event.city}`
-        .toLowerCase()
-        .includes(query.toLowerCase());
-      return categoryMatch && searchMatch;
+  const citySuggestions = useMemo(() => {
+    const defaults = ["Hà Nội", "TP. Hồ Chí Minh", "Đà Nẵng"];
+    const unique = new Set<string>(defaults);
+    for (const ev of events) {
+      if (ev.city?.trim()) unique.add(ev.city.trim());
+    }
+    return Array.from(unique);
+  }, [events]);
+
+  const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
+  const hasActiveFilters = Boolean(
+    appliedFilters.q ||
+      appliedFilters.categoryId ||
+      appliedFilters.city ||
+      appliedFilters.minPrice !== undefined ||
+      appliedFilters.maxPrice !== undefined,
+  );
+
+  const applySearchFilters = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    const minVal = minPriceInput.trim() === "" ? undefined : Number(minPriceInput);
+    const maxVal = maxPriceInput.trim() === "" ? undefined : Number(maxPriceInput);
+
+    if (
+      (minVal !== undefined && (!Number.isFinite(minVal) || minVal < 0)) ||
+      (maxVal !== undefined && (!Number.isFinite(maxVal) || maxVal < 0))
+    ) {
+      setFilterValidationError("Giá vé phải là số không âm.");
+      return;
+    }
+    if (minVal !== undefined && maxVal !== undefined && minVal > maxVal) {
+      setFilterValidationError("Giá tối thiểu không được lớn hơn giá tối đa.");
+      return;
+    }
+
+    setFilterValidationError(null);
+    setPage(1);
+    setAppliedFilters({
+      q: query.trim(),
+      categoryId: selectedCategoryId,
+      city: cityInput.trim(),
+      minPrice: minVal,
+      maxPrice: maxVal,
     });
-  }, [query, activeCategory, events]);
+  };
+
+  const resetAllFilters = () => {
+    setQuery("");
+    setActiveCategory("Tất cả");
+    setSelectedCategoryId("");
+    setCityInput("");
+    setMinPriceInput("");
+    setMaxPriceInput("");
+    setFilterValidationError(null);
+    setPage(1);
+    setAppliedFilters({
+      q: "",
+      categoryId: "",
+      city: "",
+    });
+  };
+
+  const handlePageChange = (nextPage: number) => {
+    if (nextPage < 1 || nextPage > totalPages || nextPage === page) return;
+    setPage(nextPage);
+    const el = document.getElementById("events");
+    if (el) {
+      const y = el.getBoundingClientRect().top + window.pageYOffset - 100;
+      window.scrollTo({ top: y, behavior: "smooth" });
+    }
+  };
 
   // Hero slides: up to first 6 events for continuous loop
   const heroSlides = useMemo(() => {
@@ -343,6 +469,11 @@ export const HomePage = () => {
 
   const scrollToCategory = (slug: string, label: string) => {
     setActiveCategory(label);
+    const matchedCat = slug === "all" ? undefined : categories.find((c) => c.slug === slug);
+    const nextCatId = matchedCat?.id ?? "";
+    setSelectedCategoryId(nextCatId);
+    setPage(1);
+    setAppliedFilters((prev) => ({ ...prev, categoryId: nextCatId }));
     const targetId = slug === "all" ? "events" : `category-${slug}`;
     const el = document.getElementById(targetId);
     if (el) {
@@ -581,90 +712,261 @@ export const HomePage = () => {
             </section>
           )}
 
-          {/* All Events Grid */}
+          {/* All Events Grid (Server-side search & pagination) */}
           <section className="section shell" id="events">
             <div className="section-head">
               <div>
-                <p className="kicker">ĐANG ĐƯỢC QUAN TÂM</p>
+                <p className="kicker">TÌM KIẾM & KHÁM PHÁ</p>
                 <h2>Sự kiện nổi bật</h2>
+                <p className="text-xs text-slate-400 mt-1">
+                  {searchLoading
+                    ? "Đang tìm kiếm sự kiện…"
+                    : `Tìm thấy ${totalCount.toLocaleString("vi-VN")} sự kiện`}
+                </p>
               </div>
-              <button
-                className="text-link"
-                onClick={() => {
-                  setActiveCategory("Tất cả");
-                  setQuery("");
-                }}
-              >
-                Xem tất cả <Icon name="arrow" />
-              </button>
-            </div>
-            <div className="event-grid">
-              {visibleEvents.slice(0, 4).map((event) => (
-                <article
-                  className="event-card cursor-pointer"
-                  key={event.id}
-                  onClick={() => setSelectedEvent(event)}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      setSelectedEvent(event);
-                    }
-                  }}
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  className="text-link"
+                  onClick={resetAllFilters}
                 >
-                  <div className="event-image">
-                    <RenderEventImage
-                      title={event.title}
-                      category={event.categoryName}
-                    />
-                    <span className="event-tag">{event.categoryName}</span>
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        toggleLike(event.id);
-                      }}
-                      className={likedIds.includes(event.id) ? "liked" : ""}
-                      aria-pressed={likedIds.includes(event.id)}
-                      aria-label={
-                        likedIds.includes(event.id)
-                          ? "Bỏ lưu sự kiện"
-                          : "Lưu sự kiện"
-                      }
-                    >
-                      <Icon name="heart" />
-                    </button>
-                  </div>
-                  <div className="event-copy">
-                    <p className="date">{formatEventDate(event.startsAt)}</p>
-                    <h3>{event.title}</h3>
-                    <p className="place">
-                      <Icon name="pin" />
-                      {event.venueName}, {event.city}
-                    </p>
-                    <div>
-                      <strong>{formatPrice(event.ticketTypes)}</strong>
-                      <button
-                        className="card-arrow"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setSelectedEvent(event);
-                        }}
-                        aria-label={`Xem ${event.title}`}
-                      >
-                        <Icon name="arrow" />
-                      </button>
-                    </div>
-                  </div>
-                </article>
-              ))}
+                  Xóa bộ lọc <Icon name="arrow" />
+                </button>
+              )}
             </div>
-            {visibleEvents.length === 0 && (
-              <div className="empty-state">
-                <span>⌕</span>
-                <h3>Chưa tìm thấy sự kiện</h3>
-                <p>Thử từ khóa khác hoặc chọn lại danh mục.</p>
+
+            {/* Filter Bar */}
+            <form
+              onSubmit={applySearchFilters}
+              className="mb-6 p-4 rounded-2xl bg-[#141922] border border-slate-800 space-y-3"
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3">
+                <input
+                  type="text"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Từ khóa tên sự kiện…"
+                  aria-label="Từ khóa tên sự kiện"
+                  className="lg:col-span-3 bg-slate-900 border border-slate-700/80 focus:border-emerald-500 rounded-xl px-3.5 py-2 text-xs text-white placeholder:text-slate-500 focus:outline-none"
+                />
+
+                <select
+                  value={selectedCategoryId}
+                  onChange={(e) => {
+                    const nextId = e.target.value;
+                    setSelectedCategoryId(nextId);
+                    const matched = categories.find((c) => c.id === nextId);
+                    setActiveCategory(matched?.name ?? "Tất cả");
+                    setPage(1);
+                    setAppliedFilters((prev) => ({
+                      ...prev,
+                      categoryId: nextId,
+                    }));
+                  }}
+                  aria-label="Danh mục"
+                  className="lg:col-span-2 bg-slate-900 border border-slate-700/80 focus:border-emerald-500 rounded-xl px-3 py-2 text-xs text-white focus:outline-none"
+                >
+                  <option value="">Tất cả danh mục</option>
+                  {categories.map((cat) => (
+                    <option key={cat.id} value={cat.id}>
+                      {cat.name}
+                    </option>
+                  ))}
+                </select>
+
+                <input
+                  type="text"
+                  list="event-cities"
+                  value={cityInput}
+                  onChange={(e) => setCityInput(e.target.value)}
+                  placeholder="Thành phố (vd: Hà Nội)"
+                  aria-label="Thành phố"
+                  className="lg:col-span-2 bg-slate-900 border border-slate-700/80 focus:border-emerald-500 rounded-xl px-3.5 py-2 text-xs text-white placeholder:text-slate-500 focus:outline-none"
+                />
+                <datalist id="event-cities">
+                  {citySuggestions.map((city) => (
+                    <option key={city} value={city} />
+                  ))}
+                </datalist>
+
+                <input
+                  type="number"
+                  min={0}
+                  step={10000}
+                  value={minPriceInput}
+                  onChange={(e) => setMinPriceInput(e.target.value)}
+                  placeholder="Giá từ (đ)"
+                  aria-label="Giá tối thiểu"
+                  className="lg:col-span-2 bg-slate-900 border border-slate-700/80 focus:border-emerald-500 rounded-xl px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:outline-none"
+                />
+
+                <input
+                  type="number"
+                  min={0}
+                  step={10000}
+                  value={maxPriceInput}
+                  onChange={(e) => setMaxPriceInput(e.target.value)}
+                  placeholder="Giá đến (đ)"
+                  aria-label="Giá tối đa"
+                  className="lg:col-span-2 bg-slate-900 border border-slate-700/80 focus:border-emerald-500 rounded-xl px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:outline-none"
+                />
+
+                <button
+                  type="submit"
+                  className="lg:col-span-1 px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition-colors whitespace-nowrap"
+                >
+                  Lọc
+                </button>
               </div>
+              {filterValidationError && (
+                <p role="alert" className="text-xs text-red-400">
+                  {filterValidationError}
+                </p>
+              )}
+            </form>
+
+            {searchError && (
+              <div className="mb-4 p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-400">
+                {searchError}
+              </div>
+            )}
+
+            {searchLoading ? (
+              <div className="py-12 text-center text-sm text-slate-400">
+                Đang tải kết quả…
+              </div>
+            ) : (
+              <>
+                <div className="event-grid">
+                  {searchEvents.map((event) => (
+                    <article
+                      className="event-card cursor-pointer"
+                      key={event.id}
+                      onClick={() => setSelectedEvent(event)}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          setSelectedEvent(event);
+                        }
+                      }}
+                    >
+                      <div className="event-image">
+                        <RenderEventImage
+                          image={resolveMediaUrl(event.coverImageUrl)}
+                          title={event.title}
+                          category={event.categoryName}
+                        />
+                        <span className="event-tag">{event.categoryName}</span>
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            toggleLike(event.id);
+                          }}
+                          className={likedIds.includes(event.id) ? "liked" : ""}
+                          aria-pressed={likedIds.includes(event.id)}
+                          aria-label={
+                            likedIds.includes(event.id)
+                              ? "Bỏ lưu sự kiện"
+                              : "Lưu sự kiện"
+                          }
+                        >
+                          <Icon name="heart" />
+                        </button>
+                      </div>
+                      <div className="event-copy">
+                        <p className="date">{formatEventDate(event.startsAt)}</p>
+                        <h3>{event.title}</h3>
+                        <p className="place">
+                          <Icon name="pin" />
+                          {event.venueName}, {event.city}
+                        </p>
+                        <div>
+                          <strong>{formatPrice(event.ticketTypes)}</strong>
+                          <button
+                            className="card-arrow"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelectedEvent(event);
+                            }}
+                            aria-label={`Xem ${event.title}`}
+                          >
+                            <Icon name="arrow" />
+                          </button>
+                        </div>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+
+                {searchEvents.length === 0 && !searchError && (
+                  <div className="empty-state">
+                    <span>⌕</span>
+                    <h3>Chưa tìm thấy sự kiện</h3>
+                    <p>Thử từ khóa khác, thành phố khác hoặc nới lỏng khoảng giá.</p>
+                  </div>
+                )}
+
+                {totalCount > 0 && (
+                  <div className="mt-8 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-400">
+                    <span>
+                      Hiển thị {(page - 1) * PAGE_SIZE + 1}–
+                      {Math.min(page * PAGE_SIZE, totalCount)} trong tổng số{" "}
+                      <strong className="text-white">{totalCount}</strong> sự kiện
+                    </span>
+
+                    {totalPages > 1 && (
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={page <= 1}
+                          onClick={() => handlePageChange(page - 1)}
+                          className="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 hover:bg-slate-800 text-slate-200 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                        >
+                          Trước
+                        </button>
+                        {Array.from({ length: totalPages }, (_, i) => i + 1)
+                          .filter(
+                            (p) =>
+                              p === 1 ||
+                              p === totalPages ||
+                              Math.abs(p - page) <= 1,
+                          )
+                          .map((p, idx, arr) => {
+                            const prev = arr[idx - 1];
+                            return (
+                              <span key={p} className="inline-flex items-center gap-1.5">
+                                {prev !== undefined && p - prev > 1 && (
+                                  <span className="px-1 text-slate-600">…</span>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => handlePageChange(p)}
+                                  className={`min-w-8 px-2.5 py-1.5 rounded-lg border font-semibold transition-colors ${
+                                    p === page
+                                      ? "bg-emerald-500 text-slate-950 border-emerald-500"
+                                      : "bg-slate-900 border-slate-800 text-slate-300 hover:bg-slate-800"
+                                  }`}
+                                >
+                                  {p}
+                                </button>
+                              </span>
+                            );
+                          })}
+                        <button
+                          type="button"
+                          disabled={page >= totalPages}
+                          onClick={() => handlePageChange(page + 1)}
+                          className="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 hover:bg-slate-800 text-slate-200 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                        >
+                          Sau
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </>
             )}
           </section>
 
