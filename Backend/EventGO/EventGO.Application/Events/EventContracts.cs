@@ -50,9 +50,11 @@ public static class EventStatusTransitions
         // Dữ liệu cũ (luồng trước BR01): đã duyệt, chờ BTC xuất bản.
         [EventStatus.Approved] = [EventStatus.Published, EventStatus.Cancelled],
         // FR17: sửa thông tin quan trọng thì quay lại chờ duyệt.
-        [EventStatus.Published] = [EventStatus.Completed, EventStatus.Cancelled, EventStatus.Paused, EventStatus.PendingApproval],
+        [EventStatus.Published] = [EventStatus.Completed, EventStatus.Cancelled, EventStatus.Paused, EventStatus.PendingApproval, EventStatus.Hidden],
         // FR19: tạm dừng bán; mở lại, hủy hoặc kết thúc.
-        [EventStatus.Paused] = [EventStatus.Published, EventStatus.Cancelled, EventStatus.Completed, EventStatus.PendingApproval]
+        [EventStatus.Paused] = [EventStatus.Published, EventStatus.Cancelled, EventStatus.Completed, EventStatus.PendingApproval, EventStatus.Hidden],
+        // FR67: Admin ẩn vì vi phạm. BTC không mở lại được, chỉ hủy (và hoàn tiền).
+        [EventStatus.Hidden] = [EventStatus.Cancelled]
     };
 
     public static bool CanTransition(EventStatus from, EventStatus to) =>
@@ -419,7 +421,7 @@ public interface IEventReviewService
 
     Task<int> CountPendingAsync(CancellationToken cancellationToken = default);
 
-    /// <summary>PendingApproval → Approved. Tổ chức tự xuất bản sau đó.</summary>
+    /// <summary>BR01: PendingApproval → Published (xuất bản ngay).</summary>
     Task<EventResult<ManagedEventResponse>> ApproveAsync(
         Guid eventId,
         Guid adminUserId,
@@ -432,7 +434,20 @@ public interface IEventReviewService
         Guid adminUserId,
         ReviewEventRequest request,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// FR67, UC23 luồng 4B: Published/Paused → Hidden, bắt buộc có lý do.
+    /// Trả kèm số đơn đã thanh toán để khuyến nghị hủy và hoàn tiền (UC16).
+    /// </summary>
+    Task<EventResult<HideEventResponse>> HideAsync(
+        Guid eventId,
+        Guid adminUserId,
+        ReviewEventRequest request,
+        CancellationToken cancellationToken = default);
 }
+
+/// <summary>PaidOrderCount > 0: giao diện khuyến nghị hủy sự kiện và hoàn tiền.</summary>
+public sealed record HideEventResponse(ManagedEventResponse Event, int PaidOrderCount);
 
 public class EventPendingCountResponse
 {

@@ -9,6 +9,8 @@ namespace EventGO.Infrastructure.Events;
 
 public sealed class EventReviewService : IEventReviewService
 {
+    private const string MissingReasonMessage = "Vui lòng nhập lý do từ chối.";
+
     private readonly EventGoDbContext _dbContext;
     private readonly TimeProvider _timeProvider;
     private readonly IAdminAuditLogger _auditLogger;
@@ -106,7 +108,7 @@ public sealed class EventReviewService : IEventReviewService
         var reason = request.Note?.Trim();
         if (string.IsNullOrEmpty(reason))
         {
-            return new(null, EventError.Invalid, ["Vui lòng nhập lý do từ chối."]);
+            return new(null, EventError.Invalid, [MissingReasonMessage]);
         }
 
         var evt = await _dbContext.Events
@@ -174,6 +176,75 @@ public sealed class EventReviewService : IEventReviewService
             new { status = evt.Status.ToString(), lastReviewNote = note },
             evt.Status == EventStatus.Rejected ? note : null);
 
+        return await SaveAndLoadAsync(evt, cancellationToken);
+    }
+
+    public async Task<EventResult<HideEventResponse>> HideAsync(
+        Guid eventId,
+        Guid adminUserId,
+        ReviewEventRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var reason = request.Note?.Trim();
+        if (string.IsNullOrEmpty(reason))
+        {
+            return new(null, EventError.Invalid, [MissingReasonMessage]);
+        }
+
+        var evt = await _dbContext.Events
+            .SingleOrDefaultAsync(x => x.Id == eventId, cancellationToken);
+
+        if (evt is null)
+        {
+            return new(null, EventError.NotFound);
+        }
+
+        if (!EventStatusTransitions.CanTransition(evt.Status, EventStatus.Hidden))
+        {
+            return new(null, EventError.InvalidStatus);
+        }
+
+        var now = _timeProvider.GetUtcNow();
+        var fromStatus = evt.Status;
+        evt.Status = EventStatus.Hidden;
+        evt.UpdatedAt = now;
+
+        _dbContext.EventApprovalHistories.Add(new EventApprovalHistory
+        {
+            EventId = evt.Id,
+            FromStatus = fromStatus,
+            ToStatus = EventStatus.Hidden,
+            ActionByUserId = adminUserId,
+            Note = reason,
+            CreatedAt = now
+        });
+
+        _auditLogger.Add(
+            adminUserId,
+            AdminAuditActions.EventHide,
+            AdminAuditTargets.Event,
+            evt.Id.ToString(),
+            new { status = fromStatus.ToString() },
+            new { status = EventStatus.Hidden.ToString() },
+            reason);
+
+        var saved = await SaveAndLoadAsync(evt, cancellationToken);
+        if (saved.Data is null)
+        {
+            return new(null, saved.Error);
+        }
+
+        var paidOrderCount = await _dbContext.Orders.CountAsync(
+            x => x.EventId == evt.Id && x.Status == OrderStatus.Paid,
+            cancellationToken);
+
+        return new(new HideEventResponse(saved.Data, paidOrderCount), EventError.None);
+    }
+
+    private async Task<EventResult<ManagedEventResponse>> SaveAndLoadAsync(
+        Event evt,
+        CancellationToken cancellationToken)
+    {
         try
         {
             await _dbContext.SaveChangesAsync(cancellationToken);

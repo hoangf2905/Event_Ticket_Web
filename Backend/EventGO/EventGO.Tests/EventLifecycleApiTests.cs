@@ -502,6 +502,110 @@ public sealed class EventLifecycleApiTests : IAsyncLifetime
         Assert.True(await db.Events.AnyAsync(x => x.Id == eventId));
     }
 
+    // FR67, UC23 luồng 4B: Admin ẩn sự kiện vi phạm.
+    [Fact]
+    public async Task Admin_hides_published_event()
+    {
+        var org = await CreateOrganizationAsync();
+        var (adminToken, _) = await CreateUserAsync("admin", SystemRoles.PlatformAdmin);
+        var eventId = await SeedEventAsync(org.Id, org.OwnerId, "Sự kiện vi phạm", EventStatus.Published);
+        var (slug, ticketTypeId) = await GetSlugAndTicketTypeAsync(eventId);
+        var (buyerToken, _) = await CreateUserAsync("buyer");
+
+        var hidden = await SendAsync(HttpMethod.Post, $"/api/admin/events/{eventId}/hide", adminToken,
+            new { note = "Nội dung quảng cáo sai sự thật." });
+
+        Assert.Equal(HttpStatusCode.OK, hidden.StatusCode);
+        var json = await ReadJsonAsync(hidden);
+        Assert.Equal("Hidden", json.GetProperty("event").GetProperty("status").GetString());
+        Assert.Equal(0, json.GetProperty("paidOrderCount").GetInt32());
+        Assert.Equal(0, (await ReadJsonAsync(await _client.GetAsync("/api/events"))).GetArrayLength());
+        Assert.Equal(HttpStatusCode.NotFound, (await _client.GetAsync($"/api/events/{slug}")).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await ReserveAsync(buyerToken, eventId, ticketTypeId)).StatusCode);
+        var hiddenList = await ReadJsonAsync(await SendAsync(HttpMethod.Get, "/api/admin/events?status=Hidden", adminToken));
+        Assert.Equal(eventId, Assert.Single(hiddenList.EnumerateArray()).GetProperty("id").GetGuid());
+
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<EventGoDbContext>();
+        var history = Assert.Single(await db.EventApprovalHistories.Where(x => x.EventId == eventId).ToListAsync());
+        Assert.Equal((EventStatus.Published, EventStatus.Hidden), (history.FromStatus, history.ToStatus));
+        Assert.Equal("Nội dung quảng cáo sai sự thật.", history.Note);
+        var audit = Assert.Single(await db.AdminAuditLogs.ToListAsync());
+        Assert.Equal("event.hide", audit.Action);
+        Assert.Equal(eventId.ToString(), audit.TargetId);
+        Assert.Equal("Nội dung quảng cáo sai sự thật.", audit.Reason);
+        Assert.Contains("\"status\":\"Published\"", audit.BeforeJson);
+        Assert.Contains("\"status\":\"Hidden\"", audit.AfterJson);
+    }
+
+    [Fact]
+    public async Task Hide_returns_paid_order_count()
+    {
+        var org = await CreateOrganizationAsync();
+        var (adminToken, _) = await CreateUserAsync("admin", SystemRoles.PlatformAdmin);
+        var eventId = await SeedEventAsync(org.Id, org.OwnerId, "Đã bán vé", EventStatus.Paused);
+        var (_, ticketTypeId) = await GetSlugAndTicketTypeAsync(eventId);
+        await SeedPaidTicketAsync(eventId, ticketTypeId, org.OwnerId, "qr-paid-before-hide");
+
+        var hidden = await SendAsync(HttpMethod.Post, $"/api/admin/events/{eventId}/hide", adminToken,
+            new { note = "Vi phạm điều khoản." });
+
+        Assert.Equal(HttpStatusCode.OK, hidden.StatusCode);
+        Assert.Equal(1, (await ReadJsonAsync(hidden)).GetProperty("paidOrderCount").GetInt32());
+    }
+
+    [Fact]
+    public async Task Hide_requires_note_and_a_public_event()
+    {
+        var org = await CreateOrganizationAsync();
+        var (adminToken, _) = await CreateUserAsync("admin", SystemRoles.PlatformAdmin);
+        var publishedId = await SeedEventAsync(org.Id, org.OwnerId, "Đang bán", EventStatus.Published);
+        var draftId = await CreateDraftAsync(org);
+
+        var noNote = await SendAsync(HttpMethod.Post, $"/api/admin/events/{publishedId}/hide", adminToken, new { note = " " });
+        Assert.Equal(HttpStatusCode.BadRequest, noNote.StatusCode);
+        var rejectNoNote = await SendAsync(HttpMethod.Post, $"/api/admin/events/{publishedId}/reject", adminToken, new { note = " " });
+        // Cùng thông báo như khi từ chối mà thiếu lý do.
+        Assert.Equal(
+            (await ReadJsonAsync(rejectNoNote)).GetProperty("errors")[0].GetString(),
+            (await ReadJsonAsync(noNote)).GetProperty("errors")[0].GetString());
+        await AssertMessageAsync(
+            await SendAsync(HttpMethod.Post, $"/api/admin/events/{draftId}/hide", adminToken, new { note = "Vi phạm." }),
+            HttpStatusCode.Conflict);
+    }
+
+    [Fact]
+    public async Task Organizer_cannot_resume_or_edit_hidden_event()
+    {
+        var org = await CreateOrganizationAsync();
+        var (adminToken, _) = await CreateUserAsync("admin", SystemRoles.PlatformAdmin);
+        var eventId = await SeedEventAsync(org.Id, org.OwnerId, "Bị ẩn", EventStatus.Published);
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(HttpMethod.Post, $"/api/admin/events/{eventId}/hide",
+            adminToken, new { note = "Vi phạm." })).StatusCode);
+
+        foreach (var action in new[] { "resume", "publish", "pause" })
+        {
+            await AssertMessageAsync(
+                await SendAsync(HttpMethod.Post, $"/api/events/{eventId}/{action}", org.OwnerToken),
+                HttpStatusCode.Conflict);
+        }
+        await AssertMessageAsync(
+            await SendAsync(HttpMethod.Put, $"/api/events/{eventId}", org.OwnerToken, await CurrentBodyAsync(eventId)),
+            HttpStatusCode.Conflict);
+    }
+
+    [Fact]
+    public async Task Customer_cannot_hide()
+    {
+        var org = await CreateOrganizationAsync();
+        var eventId = await SeedEventAsync(org.Id, org.OwnerId, "Đang bán", EventStatus.Published);
+
+        var response = await SendAsync(HttpMethod.Post, $"/api/admin/events/{eventId}/hide", org.OwnerToken,
+            new { note = "Tự ẩn." });
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
     // Duyệt là xuất bản ngay, nên phải còn loại vé đang mở như khi xuất bản.
     [Fact]
     public async Task Approve_without_active_ticket_type_returns_400_and_stays_pending()

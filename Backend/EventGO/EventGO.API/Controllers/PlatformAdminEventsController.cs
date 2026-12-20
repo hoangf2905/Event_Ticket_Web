@@ -58,7 +58,7 @@ public sealed class PlatformAdminEventsController : ControllerBase
             Count = await _reviewService.CountPendingAsync(cancellationToken)
         });
 
-    /// <summary>PendingApproval → Approved. Tổ chức tự xuất bản sau đó.</summary>
+    /// <summary>BR01: PendingApproval → Published, công khai và mở bán ngay.</summary>
     [HttpPost("{eventId:guid}/approve")]
     [ProducesResponseType(typeof(ManagedEventResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status400BadRequest, "application/json")]
@@ -101,6 +101,36 @@ public sealed class PlatformAdminEventsController : ControllerBase
         }
 
         var result = await _reviewService.RejectAsync(
+            eventId,
+            adminUserId,
+            request,
+            cancellationToken);
+
+        return result.Error == EventError.None
+            ? Ok(result.Data)
+            : this.EventErrorResponse(result);
+    }
+
+    /// <summary>
+    /// FR67: ẩn sự kiện vi phạm (Published/Paused → Hidden), bắt buộc có lý do.
+    /// paidOrderCount > 0 thì nên hủy sự kiện và hoàn tiền.
+    /// </summary>
+    [HttpPost("{eventId:guid}/hide")]
+    [ProducesResponseType(typeof(HideEventResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status400BadRequest, "application/json")]
+    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> Hide(
+        Guid eventId,
+        [FromBody] ReviewEventRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (User.GetUserId() is not { } adminUserId)
+        {
+            return Unauthorized();
+        }
+
+        var result = await _reviewService.HideAsync(
             eventId,
             adminUserId,
             request,
