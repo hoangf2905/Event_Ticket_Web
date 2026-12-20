@@ -3,5 +3,6 @@
   <Project Path="EventGO.Application/EventGO.Application.csproj" />
   <Project Path="EventGO.Domain/EventGO.Domain.csproj" />
   <Project Path="EventGO.Infrastructure/EventGO.Infrastructure.csproj" />
+  <Project Path="EventGO.PaymentGate/EventGO.PaymentGate.csproj" />
   <Project Path="EventGO.Tests/EventGO.Tests.csproj" />
 </Solution>
