@@ -235,6 +235,19 @@ public sealed class EventCategoryApiTests : IAsyncLifetime
             "IsActive");
     }
 
+    // Sự kiện tạm dừng (FR19) có thể mở bán lại nên vẫn chặn việc tắt danh mục.
+    [Fact]
+    public async Task Status_cannot_disable_category_with_paused_ongoing_event()
+    {
+        var adminToken = await LoginNewUserAsync("admin", SystemRoles.PlatformAdmin);
+        var categoryId = Guid.Parse(MusicCategoryId);
+        await SeedEventAsync(categoryId, EventStatus.Paused, endsInDays: 3);
+
+        var blocked = await SetStatusAsync(adminToken, categoryId, false);
+
+        Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
+    }
+
     // ───────────────────── Đồng nhất với API hiện có ─────────────────────
 
     [Fact]

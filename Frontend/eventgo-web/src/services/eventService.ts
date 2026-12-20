@@ -95,6 +95,11 @@ export function createEvent(
   });
 }
 
+/** Gửi duyệt sự kiện Nháp / Bị từ chối (FR18, UC14 3D) */
+export function submitEvent(id: string): Promise<ManagedEventResponse> {
+  return api<ManagedEventResponse>(`/events/${id}/submit`, { method: "POST" });
+}
+
 /** Công khai / xuất bản sự kiện đã được duyệt */
 export function publishEvent(id: string): Promise<ManagedEventResponse> {
   return api<ManagedEventResponse>(`/events/${id}/publish`, {
@@ -102,7 +107,25 @@ export function publishEvent(id: string): Promise<ManagedEventResponse> {
   });
 }
 
-/** Hủy sự kiện (Draft/Approved/Published) */
+/** Tạm dừng bán vé (FR19): Published → Paused, ẩn khỏi trang chủ */
+export function pauseEvent(id: string): Promise<ManagedEventResponse> {
+  return api<ManagedEventResponse>(`/events/${id}/pause`, { method: "POST" });
+}
+
+/** Tiếp tục bán vé (FR19): Paused → Published */
+export function resumeEvent(id: string): Promise<ManagedEventResponse> {
+  return api<ManagedEventResponse>(`/events/${id}/resume`, { method: "POST" });
+}
+
+/**
+ * Xóa hẳn sự kiện chưa có vé bán (FR20, UC14 3C). Đã có vé bán → 409
+ * EVENT_HAS_SALES (dùng Hủy); đang có giữ chỗ → 409 EVENT_HAS_PENDING_ORDERS.
+ */
+export function deleteEvent(id: string): Promise<void> {
+  return api<void>(`/events/${id}`, { method: "DELETE" });
+}
+
+/** Hủy sự kiện chưa kết thúc, chưa hủy (UC16) */
 export function cancelEvent(
   id: string,
   reason?: string,

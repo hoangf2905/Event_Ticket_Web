@@ -75,6 +75,7 @@ public sealed class OrdersController : ControllerBase
             OrderError.ReservationNotActive or OrderError.AlreadyCreated
                 or OrderError.ConcurrencyConflict => Conflict(new { error = new { code } }),
             OrderError.CurrencyMismatch => UnprocessableEntity(new { error = new { code } }),
+            OrderError.EventNotSaleable => UnprocessableEntity(new { error = new { code = "EVENT_NOT_SALEABLE" } }),
             _ => StatusCode(StatusCodes.Status500InternalServerError,
                 new { error = new { code = "INTERNAL_ERROR" } })
         };

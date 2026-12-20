@@ -203,7 +203,7 @@ namespace EventGO.Infrastructure.Persistence.Migrations
 
                     b.ToTable("Events", null, t =>
                         {
-                            t.HasCheckConstraint("CK_Events_Status", "[Status] IN (0, 1, 2, 3, 4, 5, 6)");
+                            t.HasCheckConstraint("CK_Events_Status", "[Status] IN (0, 1, 2, 3, 4, 5, 6, 7, 8)");
 
                             t.HasCheckConstraint("CK_Events_TimeRange", "[EndsAt] > [StartsAt]");
                         });
@@ -243,9 +243,9 @@ namespace EventGO.Infrastructure.Persistence.Migrations
 
                     b.ToTable("EventApprovalHistories", null, t =>
                         {
-                            t.HasCheckConstraint("CK_EventApprovalHistories_FromStatus", "[FromStatus] IN (0, 1, 2, 3, 4, 5, 6)");
+                            t.HasCheckConstraint("CK_EventApprovalHistories_FromStatus", "[FromStatus] IN (0, 1, 2, 3, 4, 5, 6, 7, 8)");
 
-                            t.HasCheckConstraint("CK_EventApprovalHistories_ToStatus", "[ToStatus] IN (0, 1, 2, 3, 4, 5, 6)");
+                            t.HasCheckConstraint("CK_EventApprovalHistories_ToStatus", "[ToStatus] IN (0, 1, 2, 3, 4, 5, 6, 7, 8)");
                         });
                 });
 

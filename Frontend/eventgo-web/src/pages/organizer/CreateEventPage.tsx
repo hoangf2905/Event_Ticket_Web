@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   Calendar,
   MapPin,
@@ -21,7 +21,13 @@ import {
   ChevronRight,
   Images,
 } from "lucide-react";
-import { getEventCategories, createEvent } from "../../services/eventService";
+import {
+  getEventCategories,
+  createEvent,
+  getMyEvents,
+  updateEvent,
+  submitEvent,
+} from "../../services/eventService";
 import {
   uploadEventImage,
   uploadEventImagesBatch,
@@ -31,8 +37,19 @@ import {
 import type {
   EventCategoryResponse,
   EventImageRequest,
+  EventImageResponse,
+  ManagedEventResponse,
   TicketTypeRequest,
 } from "../../types";
+
+// FR17: các trạng thái BTC được sửa (khớp EventStatusTransitions.IsEditable).
+const EDITABLE_STATUSES = new Set(["Draft", "Rejected", "Published", "Paused"]);
+
+/** ISO (UTC) → giá trị cho input datetime-local theo giờ máy. */
+function toLocalInput(iso: string): string {
+  const d = new Date(iso);
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
 
 interface LocalImageItem {
   id: string;
@@ -58,6 +75,25 @@ interface TicketTierForm {
 
 export const CreateEventPage = () => {
   const navigate = useNavigate();
+
+  // Chế độ sửa (FR17, UC14 3A/3D): /organizer/create-event?editId=...
+  const [searchParams] = useSearchParams();
+  const editId = searchParams.get("editId");
+  const isEdit = !!editId;
+  const [editingEvent, setEditingEvent] = useState<ManagedEventResponse | null>(null);
+  const [loadingEdit, setLoadingEdit] = useState(isEdit);
+  const [existingCover, setExistingCover] = useState<{ fileId: string; url: string } | null>(null);
+  const [existingDetailImages, setExistingDetailImages] = useState<EventImageResponse[]>([]);
+  const [savedEvent, setSavedEvent] = useState<ManagedEventResponse | null>(null);
+  const submitAfterSaveRef = useRef(false);
+  const canEdit = !isEdit || (!!editingEvent && EDITABLE_STATUSES.has(editingEvent.status));
+  // Sự kiện đang bán: sửa thông tin quan trọng thì về Chờ duyệt (FR17, BR02).
+  const isPublicEdit =
+    editingEvent?.status === "Published" || editingEvent?.status === "Paused";
+  // Từng xuất bản thì có thể đã bán vé: hạng vé chỉnh riêng (server trả TICKET_TYPES_LOCKED).
+  const ticketTypesLocked = !!editingEvent && (isPublicEdit || !!editingEvent.publishedAt);
+  const canSubmitForReview =
+    editingEvent?.status === "Draft" || editingEvent?.status === "Rejected";
 
   // Categories state
   const [categories, setCategories] = useState<EventCategoryResponse[]>([]);
@@ -127,7 +163,7 @@ export const CreateEventPage = () => {
     getEventCategories()
       .then((data) => {
         setCategories(data);
-        if (data.length > 0) {
+        if (data.length > 0 && !editId) {
           setCategoryId(data[0].id);
         }
       })
@@ -141,7 +177,62 @@ export const CreateEventPage = () => {
         ]);
       })
       .finally(() => setLoadingCategories(false));
-  }, []);
+  }, [editId]);
+
+  // Tải sự kiện cần sửa và điền sẵn vào form.
+  useEffect(() => {
+    if (!editId) return;
+    getMyEvents()
+      .then((events) => {
+        const ev = events.find((item) => item.id === editId);
+        if (!ev) {
+          setErrorMsg("Không tìm thấy sự kiện hoặc bạn không có quyền sửa sự kiện này.");
+          return;
+        }
+        setEditingEvent(ev);
+        if (!EDITABLE_STATUSES.has(ev.status)) {
+          setErrorMsg(
+            "Sự kiện đang chờ duyệt, bị ẩn, đã hủy hoặc đã kết thúc nên không sửa được.",
+          );
+        }
+        setTitle(ev.title);
+        setCategoryId(ev.categoryId);
+        setDescription(ev.description);
+        if (ev.city === "Online") {
+          setAddressType("Online");
+          setOnlineLink(ev.address);
+        } else {
+          setAddressType("Offline");
+          setVenueName(ev.venueName);
+          setAddress(ev.address);
+          setCity(ev.city);
+        }
+        setStartsAt(toLocalInput(ev.startsAt));
+        setEndsAt(toLocalInput(ev.endsAt));
+        setExistingCover(
+          ev.coverImageFileId && ev.coverImageUrl
+            ? { fileId: ev.coverImageFileId, url: ev.coverImageUrl }
+            : null,
+        );
+        setExistingDetailImages(
+          [...(ev.detailImages ?? [])].sort((a, b) => a.displayOrder - b.displayOrder),
+        );
+        if (ev.ticketTypes.length > 0) {
+          setTicketTypes(
+            ev.ticketTypes.map((t) => ({
+              name: t.name,
+              price: t.price,
+              totalQuantity: t.totalQuantity,
+              maxQuantityPerOrder: t.maxQuantityPerOrder,
+              saleStartsAt: toLocalInput(t.saleStartsAt),
+              saleEndsAt: toLocalInput(t.saleEndsAt),
+            })),
+          );
+        }
+      })
+      .catch(() => setErrorMsg("Không tải được sự kiện cần sửa. Vui lòng thử lại."))
+      .finally(() => setLoadingEdit(false));
+  }, [editId]);
 
   // Set default sale dates whenever event dates change
   useEffect(() => {
@@ -221,7 +312,7 @@ export const CreateEventPage = () => {
   const handleAddDetailFiles = (files: FileList | null) => {
     if (!files || files.length === 0) return;
 
-    const remaining = MAX_DETAIL_IMAGES - detailImages.length;
+    const remaining = MAX_DETAIL_IMAGES - existingDetailImages.length - detailImages.length;
     if (remaining <= 0) {
       setErrorMsg(`Chỉ được đăng tối đa ${MAX_DETAIL_IMAGES} ảnh chi tiết sự kiện.`);
       return;
@@ -320,7 +411,7 @@ export const CreateEventPage = () => {
       setErrorMsg("Vui lòng nhập đường link tham gia sự kiện trực tuyến.");
       return;
     }
-    if (!organizerName.trim()) {
+    if (!isEdit && !organizerName.trim()) {
       setErrorMsg("Vui lòng nhập tên Ban tổ chức.");
       return;
     }
@@ -329,8 +420,8 @@ export const CreateEventPage = () => {
       return;
     }
 
-    // Validate ticket tiers
-    for (const [idx, tier] of ticketTypes.entries()) {
+    // Validate ticket tiers (bỏ qua khi hạng vé bị khóa vì sự kiện từng xuất bản)
+    for (const [idx, tier] of (ticketTypesLocked ? [] : ticketTypes).entries()) {
       if (!tier.name.trim()) {
         setErrorMsg(`Hạng vé thứ #${idx + 1} chưa có tên.`);
         return;
@@ -341,6 +432,33 @@ export const CreateEventPage = () => {
       }
       if (tier.totalQuantity <= 0) {
         setErrorMsg(`Số lượng vé của hạng "${tier.name}" phải lớn hơn 0.`);
+        return;
+      }
+    }
+
+    const venueValue = addressType === "Offline" ? venueName.trim() : "Trực tuyến (Online)";
+    const addressValue = addressType === "Offline" ? address.trim() : onlineLink.trim();
+    const cityValue = addressType === "Offline" ? city.trim() : "Online";
+
+    // FR17, BR02: sửa thông tin quan trọng của sự kiện đang bán thì về Chờ duyệt
+    // và ngừng bán tới khi Admin duyệt lại. Hỏi xác nhận trước khi lưu (UC14 ngoại lệ 5).
+    if (isEdit && editingEvent && isPublicEdit) {
+      const keyFieldsChanged =
+        title.trim() !== editingEvent.title ||
+        categoryId !== editingEvent.categoryId ||
+        new Date(startsAt).getTime() !== new Date(editingEvent.startsAt).getTime() ||
+        new Date(endsAt).getTime() !== new Date(editingEvent.endsAt).getTime() ||
+        venueValue !== editingEvent.venueName ||
+        addressValue !== editingEvent.address ||
+        cityValue !== editingEvent.city;
+      if (
+        keyFieldsChanged &&
+        !window.confirm(
+          "Bạn đang sửa thông tin quan trọng (tên, thể loại, thời gian hoặc địa điểm). " +
+            "Sự kiện sẽ chuyển về Chờ duyệt và ngừng bán vé cho tới khi Admin duyệt lại; " +
+            "vé đã bán vẫn có hiệu lực. Tiếp tục lưu?",
+        )
+      ) {
         return;
       }
     }
@@ -386,21 +504,47 @@ export const CreateEventPage = () => {
           : new Date(endsAt).toISOString(),
       }));
 
-      await createEvent({
-        title: title.trim(),
-        description: description.trim(),
-        categoryId,
-        venueName: addressType === "Offline" ? venueName.trim() : "Trực tuyến (Online)",
-        address: addressType === "Offline" ? address.trim() : onlineLink.trim(),
-        city: addressType === "Offline" ? city.trim() : "Online",
-        startsAt: new Date(startsAt).toISOString(),
-        endsAt: new Date(endsAt).toISOString(),
-        organizerName: organizerName.trim(),
-        organizerInfo: organizerInfo.trim() || organizerName.trim(),
-        coverImageFileId,
-        detailImages: payloadDetailImages,
-        ticketTypes: payloadTicketTypes,
-      });
+      if (isEdit && editingEvent) {
+        // Ảnh cũ giữ lại + ảnh mới tải lên; ảnh bìa không đổi thì gửi lại mã cũ.
+        const keptDetailImages: EventImageRequest[] = existingDetailImages.map((img) => ({
+          fileId: img.fileId,
+          caption: img.caption?.trim() || undefined,
+        }));
+        let saved = await updateEvent(editingEvent.id, {
+          title: title.trim(),
+          description: description.trim(),
+          categoryId,
+          venueName: venueValue,
+          address: addressValue,
+          city: cityValue,
+          startsAt: new Date(startsAt).toISOString(),
+          endsAt: new Date(endsAt).toISOString(),
+          coverImageFileId: coverImageFileId ?? existingCover?.fileId ?? null,
+          detailImages: [...keptDetailImages, ...(payloadDetailImages ?? [])],
+          ticketTypes: ticketTypesLocked ? null : payloadTicketTypes,
+        });
+        if (submitAfterSaveRef.current && canSubmitForReview) {
+          setSubmitStage("Đang gửi duyệt...");
+          saved = await submitEvent(saved.id);
+        }
+        setSavedEvent(saved);
+      } else {
+        await createEvent({
+          title: title.trim(),
+          description: description.trim(),
+          categoryId,
+          venueName: venueValue,
+          address: addressValue,
+          city: cityValue,
+          startsAt: new Date(startsAt).toISOString(),
+          endsAt: new Date(endsAt).toISOString(),
+          organizerName: organizerName.trim(),
+          organizerInfo: organizerInfo.trim() || organizerName.trim(),
+          coverImageFileId,
+          detailImages: payloadDetailImages,
+          ticketTypes: payloadTicketTypes,
+        });
+      }
 
       setIsSuccess(true);
     } catch (err: unknown) {
@@ -414,6 +558,43 @@ export const CreateEventPage = () => {
       setSubmitting(false);
     }
   };
+
+  // SUCCESS SCREEN (chế độ sửa)
+  if (isSuccess && isEdit) {
+    const status = savedEvent?.status;
+    const message =
+      status === "PendingApproval"
+        ? "Sự kiện đang chờ Admin duyệt. Trong thời gian chờ duyệt, sự kiện không hiển thị và không bán vé; vé đã bán vẫn có hiệu lực."
+        : status === "Published" || status === "Paused"
+          ? "Thay đổi đã được áp dụng, sự kiện giữ nguyên trạng thái."
+          : "Đã lưu. Bạn có thể gửi duyệt khi sẵn sàng.";
+    return (
+      <div className="mx-auto max-w-2xl py-16 px-4 text-center space-y-6">
+        <div className="w-20 h-20 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center mx-auto ring-8 ring-emerald-500/10">
+          <CheckCircle2 className="w-10 h-10" />
+        </div>
+        <div className="space-y-2">
+          <h1 className="text-2xl font-bold text-white">Đã lưu thay đổi!</h1>
+          <p className="text-sm text-slate-400 max-w-md mx-auto">{message}</p>
+        </div>
+        <button
+          onClick={() => navigate("/organizer/events")}
+          className="px-6 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm transition-colors shadow-lg shadow-emerald-500/20"
+        >
+          Xem danh sách sự kiện của tôi
+        </button>
+      </div>
+    );
+  }
+
+  if (loadingEdit) {
+    return (
+      <div className="flex items-center justify-center gap-2 py-24 text-sm text-slate-400">
+        <Loader2 className="w-5 h-5 animate-spin text-emerald-400" />
+        Đang tải sự kiện...
+      </div>
+    );
+  }
 
   // SUCCESS SCREEN
   if (isSuccess) {
@@ -475,13 +656,32 @@ export const CreateEventPage = () => {
           </button>
           <h1 className="text-2xl font-bold text-white flex items-center gap-2">
             <Sparkles className="w-6 h-6 text-emerald-400" />
-            Tạo sự kiện & Mở bán vé
+            {isEdit ? "Chỉnh sửa sự kiện" : "Tạo sự kiện & Mở bán vé"}
           </h1>
           <p className="text-xs text-slate-400 mt-1">
-            Thiết lập thông tin sự kiện, thời gian, địa điểm và cấu hình các hạng vé mở bán
+            {isEdit
+              ? "Cập nhật thông tin sự kiện, thời gian, địa điểm và hình ảnh"
+              : "Thiết lập thông tin sự kiện, thời gian, địa điểm và cấu hình các hạng vé mở bán"}
           </p>
         </div>
       </div>
+
+      {/* UC14 3D: xem lý do từ chối trước khi sửa và gửi lại */}
+      {editingEvent?.status === "Rejected" && editingEvent.lastReviewNote && (
+        <div className="p-4 rounded-xl bg-orange-500/10 border border-orange-500/30 text-orange-300 text-xs">
+          <span className="font-semibold">Lý do Admin từ chối: </span>
+          {editingEvent.lastReviewNote}
+        </div>
+      )}
+
+      {/* FR17, BR02 */}
+      {isPublicEdit && (
+        <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs">
+          Sự kiện đang {editingEvent?.status === "Paused" ? "tạm dừng bán" : "mở bán"}. Sửa mô tả
+          hoặc hình ảnh được áp dụng ngay. Sửa tên, thể loại, thời gian hoặc địa điểm sẽ đưa sự kiện
+          về Chờ duyệt và ngừng bán vé cho tới khi Admin duyệt lại; vé đã bán vẫn có hiệu lực.
+        </div>
+      )}
 
       {/* Error alert */}
       {errorMsg && (
@@ -544,6 +744,7 @@ export const CreateEventPage = () => {
                 )}
               </div>
 
+              {!isEdit && (
               <div>
                 <label className="block text-xs font-medium text-slate-300 mb-1.5">
                   Tên Ban tổ chức <span className="text-emerald-400">*</span>
@@ -560,8 +761,10 @@ export const CreateEventPage = () => {
                   />
                 </div>
               </div>
+              )}
             </div>
 
+            {!isEdit && (
             <div>
               <label className="block text-xs font-medium text-slate-300 mb-1.5">
                 Giới thiệu Ban tổ chức (Tùy chọn)
@@ -574,6 +777,7 @@ export const CreateEventPage = () => {
                 className="w-full bg-slate-900/90 border border-slate-700 rounded-xl p-3 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
               />
             </div>
+            )}
 
             {/* Ảnh bìa sự kiện (Chỉ 1 ảnh) */}
             <div>
@@ -623,6 +827,36 @@ export const CreateEventPage = () => {
                       <button
                         type="button"
                         onClick={handleRemoveCoverImage}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-xs font-medium text-red-400 border border-red-500/20 transition-colors"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Xóa</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ) : existingCover ? (
+                <div className="relative rounded-xl overflow-hidden border border-slate-700 bg-slate-900/80">
+                  <div className="aspect-[16/7] w-full bg-slate-950 flex items-center justify-center overflow-hidden">
+                    <img
+                      src={existingCover.url}
+                      alt="Ảnh bìa hiện tại"
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-slate-900/95 border-t border-slate-800">
+                    <p className="text-xs font-medium text-white">Ảnh bìa hiện tại</p>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => coverInputRef.current?.click()}
+                        className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 transition-colors"
+                      >
+                        Đổi ảnh khác
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setExistingCover(null)}
                         className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-xs font-medium text-red-400 border border-red-500/20 transition-colors"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -842,9 +1076,36 @@ export const CreateEventPage = () => {
                 </p>
               </div>
               <span className="text-xs font-semibold text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-1 rounded-full">
-                {detailImages.length}/{MAX_DETAIL_IMAGES} ảnh
+                {existingDetailImages.length + detailImages.length}/{MAX_DETAIL_IMAGES} ảnh
               </span>
             </div>
+
+            {existingDetailImages.length > 0 && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                {existingDetailImages.map((img) => (
+                  <div
+                    key={img.id}
+                    className="relative rounded-xl overflow-hidden border border-slate-800 bg-slate-950 aspect-video"
+                  >
+                    <img
+                      src={img.url}
+                      alt={img.caption || "Ảnh chi tiết hiện tại"}
+                      className="w-full h-full object-cover"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExistingDetailImages((prev) => prev.filter((x) => x.id !== img.id))
+                      }
+                      className="absolute top-2 right-2 p-1.5 rounded-lg bg-black/70 hover:bg-red-500 text-white transition-colors"
+                      title="Bỏ ảnh này"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
 
             <input
               ref={detailInputRef}
@@ -971,6 +1232,7 @@ export const CreateEventPage = () => {
               <Ticket className="w-4 h-4" />
               <span>4. Danh sách hạng vé mở bán</span>
             </div>
+            {!ticketTypesLocked && (
             <button
               type="button"
               onClick={handleAddTicketTier}
@@ -979,8 +1241,28 @@ export const CreateEventPage = () => {
               <Plus className="w-3.5 h-3.5" />
               <span>Thêm hạng vé</span>
             </button>
+            )}
           </div>
 
+          {ticketTypesLocked ? (
+            <div className="space-y-3">
+              <p className="text-xs text-slate-400">
+                Sự kiện đã từng xuất bản nên có thể đã bán vé: hạng vé được giữ nguyên khi lưu.
+                Giá, số lượng và tạm ngưng bán từng hạng vé chỉnh trong mục quản lý hạng vé (UC15),
+                nơi hệ thống kiểm tra số vé đã bán và đang giữ.
+              </p>
+              <ul className="divide-y divide-slate-800 rounded-xl border border-slate-800 bg-slate-900/60">
+                {(editingEvent?.ticketTypes ?? []).map((t) => (
+                  <li key={t.id} className="flex items-center justify-between px-4 py-2.5 text-xs">
+                    <span className="font-medium text-slate-200">{t.name}</span>
+                    <span className="text-slate-400">
+                      {t.price.toLocaleString("vi-VN")} {t.currency} · {t.totalQuantity} vé
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : (
           <div className="space-y-4">
             {ticketTypes.map((tier, index) => (
               <div
@@ -1117,6 +1399,7 @@ export const CreateEventPage = () => {
               </div>
             ))}
           </div>
+          )}
         </div>
 
         {/* SUBMIT BUTTON */}
@@ -1130,9 +1413,25 @@ export const CreateEventPage = () => {
             Hủy bỏ
           </button>
 
+          {isEdit && canSubmitForReview && (
+            <button
+              type="submit"
+              onClick={() => {
+                submitAfterSaveRef.current = false;
+              }}
+              disabled={submitting || !canEdit}
+              className="px-5 py-2.5 rounded-xl border border-emerald-500/40 hover:bg-emerald-500/10 text-emerald-400 text-xs font-semibold transition-colors disabled:opacity-50"
+            >
+              Lưu, chưa gửi duyệt
+            </button>
+          )}
+
           <button
             type="submit"
-            disabled={submitting}
+            onClick={() => {
+              submitAfterSaveRef.current = true;
+            }}
+            disabled={submitting || !canEdit}
             className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs transition-all shadow-lg shadow-emerald-500/20 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {submitting ? (
@@ -1143,7 +1442,13 @@ export const CreateEventPage = () => {
             ) : (
               <>
                 <Sparkles className="w-4 h-4" />
-                <span>Tạo sự kiện & Gửi duyệt</span>
+                <span>
+                  {!isEdit
+                    ? "Tạo sự kiện & Gửi duyệt"
+                    : canSubmitForReview
+                      ? "Lưu & Gửi duyệt"
+                      : "Lưu thay đổi"}
+                </span>
               </>
             )}
           </button>

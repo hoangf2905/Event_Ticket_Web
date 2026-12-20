@@ -209,7 +209,51 @@ public sealed class EventsController : ControllerBase
         RunAsync(userId => _eventService.PublishAsync(eventId, userId, cancellationToken));
 
     /// <summary>
-    /// Draft/Approved/Published → Cancelled. Bị chặn (409) khi đã có vé
+    /// FR20, BR10, UC14 3C: xóa sự kiện chưa có vé bán. Đã có vé bán → 409
+    /// EVENT_HAS_SALES (dùng Hủy sự kiện); đang có giữ chỗ/chờ thanh toán → 409
+    /// EVENT_HAS_PENDING_ORDERS; sự kiện bị Admin ẩn → 409.
+    /// </summary>
+    [HttpDelete("{eventId:guid}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> Delete(Guid eventId, CancellationToken cancellationToken)
+    {
+        if (User.GetUserId() is not { } userId)
+        {
+            return Unauthorized();
+        }
+
+        var result = await _eventService.DeleteAsync(eventId, userId, cancellationToken);
+        return result.Error == EventError.None
+            ? NoContent()
+            : this.EventErrorResponse(result);
+    }
+
+    /// <summary>FR19: Published → Paused. Ẩn khỏi công khai, ngừng nhận đặt vé.</summary>
+    [HttpPost("{eventId:guid}/pause")]
+    [ProducesResponseType(typeof(ManagedEventResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status409Conflict)]
+    public Task<IActionResult> Pause(Guid eventId, CancellationToken cancellationToken) =>
+        RunAsync(userId => _eventService.PauseAsync(eventId, userId, cancellationToken));
+
+    /// <summary>FR19: Paused → Published. Công khai và mở bán lại.</summary>
+    [HttpPost("{eventId:guid}/resume")]
+    [ProducesResponseType(typeof(ManagedEventResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status409Conflict)]
+    public Task<IActionResult> Resume(Guid eventId, CancellationToken cancellationToken) =>
+        RunAsync(userId => _eventService.ResumeAsync(eventId, userId, cancellationToken));
+
+    /// <summary>
+    /// Draft/Approved/Published/Paused → Cancelled. Bị chặn (409) khi đã có vé
     /// được giữ chỗ/bán vì chưa có chính sách hoàn tiền.
     /// </summary>
     [HttpPost("{eventId:guid}/cancel")]
@@ -281,6 +325,21 @@ internal static class EventErrorResponses
                 "Trạng thái hiện tại của sự kiện không cho phép thao tác này.")),
             EventError.Conflict => controller.Conflict(new MessageResponse(
                 "Sự kiện vừa được cập nhật bởi người khác. Vui lòng tải lại.")),
+            EventError.TicketTypesLocked => controller.BadRequest(new
+            {
+                error = new { code = "TICKET_TYPES_LOCKED" },
+                message = "Sự kiện đã xuất bản: chỉnh hạng vé qua API hạng vé."
+            }),
+            EventError.HasSales => controller.Conflict(new
+            {
+                error = new { code = "EVENT_HAS_SALES" },
+                message = "Sự kiện đã có vé bán hoặc giao dịch thanh toán, không thể xóa. Hãy dùng chức năng Hủy sự kiện."
+            }),
+            EventError.HasPendingOrders => controller.Conflict(new
+            {
+                error = new { code = "EVENT_HAS_PENDING_ORDERS" },
+                message = "Đang có khách giữ chỗ hoặc chờ thanh toán. Hãy tạm dừng bán vé và thử lại sau khi hết thời gian giữ chỗ."
+            }),
             EventError.TicketsSold => controller.Conflict(new MessageResponse(
                 "Sự kiện đã có vé được giữ chỗ hoặc bán. Chưa có chính sách hoàn tiền nên không thể hủy.")),
             _ => controller.StatusCode(

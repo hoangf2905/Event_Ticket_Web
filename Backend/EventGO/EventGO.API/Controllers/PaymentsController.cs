@@ -125,6 +125,7 @@ public sealed class PaymentsController : ControllerBase
             PaymentOperationError.OrderNotPayable or PaymentOperationError.OrderExpired
                 or PaymentOperationError.PaymentNotPending or PaymentOperationError.Conflict =>
                 Conflict(new MessageResponse(message)),
+            PaymentOperationError.EventNotSaleable => UnprocessableEntity(new MessageResponse(message)),
             PaymentOperationError.GatewayUnavailable or PaymentOperationError.GatewayRejected =>
                 StatusCode(StatusCodes.Status502BadGateway, new MessageResponse(message)),
             _ => StatusCode(StatusCodes.Status500InternalServerError, new MessageResponse(message))

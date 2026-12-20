@@ -1,6 +1,7 @@
 import { api, apiWithHeaders } from "./api";
 import type {
   AdminAuditLogItem,
+  HideEventResponse,
   ManagedEventResponse,
   AdminUserResponse,
   EventCategoryResponse,
@@ -51,6 +52,17 @@ export function rejectEvent(
   note: string,
 ): Promise<ManagedEventResponse> {
   return api<ManagedEventResponse>(`/platform-admin/events/${eventId}/reject`, {
+    method: "POST",
+    body: JSON.stringify({ note }),
+  });
+}
+
+/** Ẩn sự kiện vi phạm (FR67), bắt buộc có lý do */
+export function hideEvent(
+  eventId: string,
+  note: string,
+): Promise<HideEventResponse> {
+  return api<HideEventResponse>(`/admin/events/${eventId}/hide`, {
     method: "POST",
     body: JSON.stringify({ note }),
   });

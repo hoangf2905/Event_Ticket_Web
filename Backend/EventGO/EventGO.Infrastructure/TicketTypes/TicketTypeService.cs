@@ -101,7 +101,8 @@ public sealed class TicketTypeService(EventGoDbContext db, IOrganizationAuthoriz
     }
 
     private bool Editable(Event evt) => evt.StartsAt > time.GetUtcNow() && evt.Status is
-        EventStatus.Draft or EventStatus.Rejected or EventStatus.Approved or EventStatus.Published;
+        EventStatus.Draft or EventStatus.Rejected or EventStatus.Approved or EventStatus.Published
+            or EventStatus.Paused;
 
     private TicketTypeError Validate(SaveTicketTypeRequest r, Event evt)
     {

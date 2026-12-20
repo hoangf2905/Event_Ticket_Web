@@ -17,7 +17,7 @@ public class EventConfiguration : IEntityTypeConfiguration<Event>
 
             table.HasCheckConstraint(
                 "CK_Events_Status",
-                "[Status] IN (0, 1, 2, 3, 4, 5, 6)");
+                "[Status] IN (0, 1, 2, 3, 4, 5, 6, 7, 8)");
         });
 
         builder.HasKey(x => x.Id);

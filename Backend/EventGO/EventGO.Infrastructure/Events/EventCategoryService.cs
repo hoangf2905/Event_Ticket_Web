@@ -138,7 +138,8 @@ public sealed class EventCategoryService : IEventCategoryService
             var now = _timeProvider.GetUtcNow();
             var activeEventCount = await _dbContext.Events.CountAsync(
                 x => x.CategoryId == categoryId
-                    && x.Status == EventStatus.Published
+                    // Tạm dừng có thể mở bán lại nên cũng tính là đang dùng.
+                    && (x.Status == EventStatus.Published || x.Status == EventStatus.Paused)
                     && x.EndsAt > now,
                 cancellationToken);
 

@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using EventGO.Domain.Entities;
 using EventGO.Domain.Enums;
 
 namespace EventGO.Application.Events;
@@ -17,7 +18,14 @@ public enum EventError
     // Dữ liệu vừa bị người khác thay đổi.
     Conflict,
     // Đã có vé được giữ chỗ/bán: chưa có chính sách hoàn tiền nên không được hủy.
-    TicketsSold
+    TicketsSold,
+    // Sự kiện đã xuất bản: hạng vé chỉ sửa qua API hạng vé (FR23).
+    TicketTypesLocked,
+    // FR20, BR10: đã có vé bán (hoặc đã thu tiền) nên không xóa được, chỉ hủy.
+    HasSales,
+    // Đang có giữ chỗ/đơn chờ thanh toán: chưa phải vé bán nhưng có thể thành vé bán,
+    // chờ hết thời gian giữ chỗ (UC28) rồi xóa.
+    HasPendingOrders
 }
 
 public sealed record EventResult<T>(
@@ -29,9 +37,13 @@ public sealed record EventResult<T>(
 /// <summary>
 /// Luồng trạng thái sự kiện. Mọi thao tác đổi trạng thái đều kiểm tra ở đây.
 /// <code>
-/// Draft → PendingApproval → Approved → Published → Completed
-///                      ↘ Rejected → (sửa, gửi lại) PendingApproval
-/// Draft/Approved/Published → Cancelled
+/// BR02: Draft → PendingApproval → Published (Admin duyệt) hoặc Rejected
+///       Rejected → (sửa, gửi lại) PendingApproval
+///       Published ⇄ Paused (BTC tạm dừng / tiếp tục, FR19)
+///       Published/Paused → PendingApproval (sửa thông tin quan trọng, FR17)
+///       Published/Paused → Hidden (Admin ẩn, FR67) → chỉ còn Cancelled
+///       mọi trạng thái chưa kết thúc → Cancelled (UC16); Published/Paused → Completed
+/// Approved chỉ còn ở dữ liệu cũ (trước BR01), BTC xuất bản thủ công.
 /// </code>
 /// </summary>
 public static class EventStatusTransitions
@@ -39,21 +51,48 @@ public static class EventStatusTransitions
     private static readonly Dictionary<EventStatus, EventStatus[]> Allowed = new()
     {
         [EventStatus.Draft] = [EventStatus.PendingApproval, EventStatus.Cancelled],
-        [EventStatus.PendingApproval] = [EventStatus.Approved, EventStatus.Rejected],
-        [EventStatus.Rejected] = [EventStatus.PendingApproval],
+        // BR01: Admin duyệt là xuất bản ngay.
+        // UC16, UC14 3E: hủy được mọi sự kiện chưa kết thúc, chưa hủy.
+        [EventStatus.PendingApproval] = [EventStatus.Published, EventStatus.Rejected, EventStatus.Cancelled],
+        [EventStatus.Rejected] = [EventStatus.PendingApproval, EventStatus.Cancelled],
+        // Dữ liệu cũ (luồng trước BR01): đã duyệt, chờ BTC xuất bản.
         [EventStatus.Approved] = [EventStatus.Published, EventStatus.Cancelled],
-        [EventStatus.Published] = [EventStatus.Completed, EventStatus.Cancelled]
+        // FR17: sửa thông tin quan trọng thì quay lại chờ duyệt.
+        [EventStatus.Published] = [EventStatus.Completed, EventStatus.Cancelled, EventStatus.Paused, EventStatus.PendingApproval, EventStatus.Hidden],
+        // FR19: tạm dừng bán; mở lại, hủy hoặc kết thúc.
+        [EventStatus.Paused] = [EventStatus.Published, EventStatus.Cancelled, EventStatus.Completed, EventStatus.PendingApproval, EventStatus.Hidden],
+        // FR67: Admin ẩn vì vi phạm. BTC không mở lại được, chỉ hủy (và hoàn tiền).
+        [EventStatus.Hidden] = [EventStatus.Cancelled]
     };
 
     public static bool CanTransition(EventStatus from, EventStatus to) =>
         Allowed.TryGetValue(from, out var targets) && targets.Contains(to);
 
     /// <summary>
-    /// Chỉ sửa được khi sự kiện chưa gửi duyệt hoặc bị từ chối. Sau khi duyệt
-    /// chưa có chính sách sửa (vé có thể đã bán), nên không cho sửa.
+    /// Sửa được khi nháp, bị từ chối, hoặc đã xuất bản/tạm dừng (FR17: sửa
+    /// thông tin quan trọng thì phải duyệt lại, xem EventChangePolicy).
     /// </summary>
     public static bool IsEditable(EventStatus status) =>
-        status is EventStatus.Draft or EventStatus.Rejected;
+        status is EventStatus.Draft or EventStatus.Rejected
+            or EventStatus.Published or EventStatus.Paused;
+}
+
+/// <summary>FR17, BR02: sửa thông tin nào của sự kiện đã xuất bản thì phải duyệt lại.</summary>
+public static class EventChangePolicy
+{
+    public const string ReapprovalNote = "BTC sửa thông tin quan trọng, chờ duyệt lại.";
+
+    /// <summary>
+    /// True khi đổi tên, thể loại, thời gian hoặc địa điểm. Mô tả, ảnh sửa tự do.
+    /// </summary>
+    public static bool RequiresReapproval(Event current, EventDetailsRequest request) =>
+        !string.Equals(current.Title, request.Title.Trim(), StringComparison.Ordinal)
+        || current.CategoryId != request.CategoryId
+        || current.StartsAt != request.StartsAt
+        || current.EndsAt != request.EndsAt
+        || !string.Equals(current.VenueName, request.VenueName.Trim(), StringComparison.Ordinal)
+        || !string.Equals(current.Address, request.Address.Trim(), StringComparison.Ordinal)
+        || !string.Equals(current.City, request.City.Trim(), StringComparison.Ordinal);
 }
 
 public class TicketTypeRequest
@@ -323,7 +362,28 @@ public interface IEventService
         Guid currentUserId,
         CancellationToken cancellationToken = default);
 
-    /// <summary>Draft/Approved/Published → Cancelled khi chưa có vé giữ chỗ/bán.</summary>
+    /// <summary>FR19: Published → Paused. Ẩn khỏi công khai, ngừng nhận đặt vé.</summary>
+    Task<EventResult<ManagedEventResponse>> PauseAsync(
+        Guid eventId,
+        Guid currentUserId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>FR19: Paused → Published. Công khai và mở bán lại.</summary>
+    Task<EventResult<ManagedEventResponse>> ResumeAsync(
+        Guid eventId,
+        Guid currentUserId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// FR20, BR10, UC14 3C: xóa hẳn sự kiện chưa có vé bán (trừ sự kiện bị Admin ẩn).
+    /// Thành công trả Data = null.
+    /// </summary>
+    Task<EventResult<ManagedEventResponse>> DeleteAsync(
+        Guid eventId,
+        Guid currentUserId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Draft/Approved/Published/Paused → Cancelled khi chưa có vé giữ chỗ/bán.</summary>
     Task<EventResult<ManagedEventResponse>> CancelAsync(
         Guid eventId,
         Guid currentUserId,
@@ -369,7 +429,7 @@ public interface IEventReviewService
 
     Task<int> CountPendingAsync(CancellationToken cancellationToken = default);
 
-    /// <summary>PendingApproval → Approved. Tổ chức tự xuất bản sau đó.</summary>
+    /// <summary>BR01: PendingApproval → Published (xuất bản ngay).</summary>
     Task<EventResult<ManagedEventResponse>> ApproveAsync(
         Guid eventId,
         Guid adminUserId,
@@ -382,7 +442,20 @@ public interface IEventReviewService
         Guid adminUserId,
         ReviewEventRequest request,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// FR67, UC23 luồng 4B: Published/Paused → Hidden, bắt buộc có lý do.
+    /// Trả kèm số đơn đã thanh toán để khuyến nghị hủy và hoàn tiền (UC16).
+    /// </summary>
+    Task<EventResult<HideEventResponse>> HideAsync(
+        Guid eventId,
+        Guid adminUserId,
+        ReviewEventRequest request,
+        CancellationToken cancellationToken = default);
 }
+
+/// <summary>PaidOrderCount > 0: giao diện khuyến nghị hủy sự kiện và hoàn tiền.</summary>
+public sealed record HideEventResponse(ManagedEventResponse Event, int PaidOrderCount);
 
 public class EventPendingCountResponse
 {
