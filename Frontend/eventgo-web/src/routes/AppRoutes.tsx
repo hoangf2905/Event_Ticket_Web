@@ -9,6 +9,7 @@ import { HomePage } from "../pages/customer/HomePage";
 import { EventDetailPage } from "../pages/customer/EventDetailPage";
 import { CheckoutPage } from "../pages/customer/CheckoutPage";
 import { MyTicketsPage } from "../pages/customer/MyTicketsPage";
+import { MyOrdersPage } from "../pages/customer/MyOrdersPage";
 import { AccountPage } from "../pages/customer/AccountPage";
 
 // Organizer Pages
@@ -46,6 +47,7 @@ export const AppRoutes = () => {
         <Route element={<CustomerLayout />}>
           <Route path="/checkout" element={<CheckoutPage />} />
           <Route path="/my-tickets" element={<MyTicketsPage />} />
+          <Route path="/my-orders" element={<MyOrdersPage />} />
           <Route path="/account" element={<AccountPage />} />
         </Route>
       </Route>

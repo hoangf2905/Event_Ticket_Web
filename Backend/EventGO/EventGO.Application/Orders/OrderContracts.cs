@@ -34,6 +34,39 @@ public sealed record OrderResponse(
     DateTimeOffset ExpiresAt,
     IReadOnlyList<OrderItemResponse> Items);
 
+public sealed record OrderPaymentSummaryResponse(
+    Guid Id,
+    string Provider,
+    string PaymentReference,
+    decimal Amount,
+    string Currency,
+    string Status,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset? PaidAt,
+    string? FailureReason);
+
+public sealed record OrderSummaryResponse(
+    Guid Id,
+    string OrderCode,
+    Guid ReservationId,
+    Guid EventId,
+    string EventTitle,
+    string? EventCoverImageUrl,
+    DateTimeOffset EventStartsAt,
+    string VenueName,
+    string City,
+    string CustomerName,
+    string CustomerEmail,
+    string CustomerPhone,
+    string Status,
+    decimal TotalAmount,
+    string Currency,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset ExpiresAt,
+    DateTimeOffset? PaidAt,
+    IReadOnlyList<OrderItemResponse> Items,
+    OrderPaymentSummaryResponse? LatestPayment);
+
 public enum OrderError
 {
     None,
@@ -52,5 +85,14 @@ public interface IOrderService
     Task<OrderResult> CreateAsync(
         Guid userId,
         CreateOrderRequest request,
+        CancellationToken cancellationToken = default);
+
+    Task<List<OrderSummaryResponse>> GetMineAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default);
+
+    Task<OrderSummaryResponse?> GetByIdAsync(
+        Guid userId,
+        Guid orderId,
         CancellationToken cancellationToken = default);
 }

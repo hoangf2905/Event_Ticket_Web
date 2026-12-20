@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { Link, Outlet, useNavigate, useSearchParams, useLocation } from "react-router-dom";
-import { Ticket, User, Sparkles, Shield, Briefcase, Search, X, ChevronDown, LogOut } from "lucide-react";
+import { Ticket, User, Sparkles, Shield, Briefcase, Search, X, ChevronDown, LogOut, ShoppingBag } from "lucide-react";
 import { useAuthStore } from "../../stores/useAuthStore";
 
 const navCategories = [
@@ -98,6 +98,10 @@ export const CustomerLayout = () => {
                 <Ticket className="w-4 h-4 text-emerald-400" />
                 <span>Vé của tôi</span>
               </Link>
+              <Link to="/my-orders" className="hover:text-emerald-400 transition-colors flex items-center gap-1.5 shrink-0">
+                <ShoppingBag className="w-4 h-4 text-emerald-400" />
+                <span>Đơn hàng</span>
+              </Link>
               <Link to="/organizer" className="hover:text-emerald-400 transition-colors flex items-center gap-1.5 text-slate-300 shrink-0">
                 <Briefcase className="w-4 h-4 text-emerald-400" />
                 <span>Dành cho BTC</span>
@@ -158,6 +162,14 @@ export const CustomerLayout = () => {
                     >
                       <Ticket className="w-4 h-4 text-emerald-400" />
                       <span>Vé của tôi</span>
+                    </Link>
+
+                    <Link
+                      to="/my-orders"
+                      className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 transition-colors"
+                    >
+                      <ShoppingBag className="w-4 h-4 text-emerald-400" />
+                      <span>Đơn hàng của tôi</span>
                     </Link>
 
                     <Link
@@ -238,6 +250,7 @@ export const CustomerLayout = () => {
             <ul className="space-y-2 text-xs">
               <li><Link to="/" className="hover:text-emerald-400">Khám phá sự kiện</Link></li>
               <li><Link to="/my-tickets" className="hover:text-emerald-400">Vé của tôi</Link></li>
+              <li><Link to="/my-orders" className="hover:text-emerald-400">Đơn hàng của tôi</Link></li>
               <li><Link to="/account" className="hover:text-emerald-400">Tài khoản</Link></li>
             </ul>
           </div>

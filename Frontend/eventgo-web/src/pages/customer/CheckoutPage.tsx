@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
   ShieldCheck,
   CreditCard,
@@ -17,12 +17,14 @@ import {
   createOrder,
   createPayment,
   createReservation,
+  getOrderById,
   getPaymentStatus,
   notifyPaymentPaid,
 } from "../../services/paymentService";
 import type {
   CreatePaymentResponse,
   EventResponse,
+  OrderSummaryResponse,
   TicketTypeResponse,
 } from "../../types";
 
@@ -38,6 +40,7 @@ interface CheckoutLocationState {
   tier?: TicketTypeResponse;
   quantity?: number;
   totalPrice?: number;
+  orderId?: string;
 }
 
 function generateIdempotencyKey(): string {
@@ -50,13 +53,22 @@ function generateIdempotencyKey(): string {
 export const CheckoutPage = () => {
   const location = useLocation();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { user } = useAuthStore();
   const state = location.state as CheckoutLocationState | null;
 
   const event = state?.event;
   const tier = state?.tier;
   const quantity = state?.quantity ?? 1;
-  const totalPrice = tier ? tier.price * quantity : (state?.totalPrice ?? 0);
+  const resumeOrderId =
+    !event || !tier
+      ? (searchParams.get("orderId") ?? state?.orderId ?? null)
+      : null;
+
+  const [existingOrder, setExistingOrder] =
+    useState<OrderSummaryResponse | null>(null);
+  const [loadingOrder, setLoadingOrder] = useState(Boolean(resumeOrderId));
+  const [orderLoadError, setOrderLoadError] = useState<string | null>(null);
 
   const [fullName, setFullName] = useState(user?.fullName ?? "");
   const [email, setEmail] = useState(user?.email ?? "");
@@ -70,8 +82,66 @@ export const CheckoutPage = () => {
   const [remainingSeconds, setRemainingSeconds] = useState<number | null>(null);
 
   const idempotencyKeyRef = useRef<string>(generateIdempotencyKey());
-  const orderIdRef = useRef<string | null>(null);
+  const orderIdRef = useRef<string | null>(resumeOrderId);
   const pollTimerRef = useRef<number | null>(null);
+
+  const displayEventTitle = event?.title ?? existingOrder?.eventTitle ?? "";
+  const displayTierSummary = tier
+    ? `${tier.name} (x${quantity})`
+    : (existingOrder?.items
+        .map((i) => `${i.ticketTypeName} (x${i.quantity})`)
+        .join(", ") ?? "");
+  const totalPrice = tier
+    ? tier.price * quantity
+    : (existingOrder?.totalAmount ?? state?.totalPrice ?? 0);
+
+  useEffect(() => {
+    if (!resumeOrderId) {
+      setExistingOrder(null);
+      setLoadingOrder(false);
+      setOrderLoadError(null);
+      return;
+    }
+
+    let cancelled = false;
+    setLoadingOrder(true);
+    setOrderLoadError(null);
+    orderIdRef.current = resumeOrderId;
+
+    getOrderById(resumeOrderId)
+      .then((order) => {
+        if (cancelled) return;
+        setExistingOrder(order);
+        setFullName(order.customerName);
+        setEmail(order.customerEmail);
+        setPhone(order.customerPhone);
+        if (order.status === "Paid") {
+          setStage("success");
+        } else if (order.status !== "PendingPayment") {
+          setOrderLoadError(
+            "Đơn hàng này không còn ở trạng thái chờ thanh toán.",
+          );
+        } else if (new Date(order.expiresAt).getTime() <= Date.now()) {
+          setOrderLoadError(
+            "Đơn hàng đã hết thời hạn thanh toán. Vui lòng đặt vé lại.",
+          );
+        }
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        setOrderLoadError(
+          (err as { message?: string })?.message ??
+            "Không tìm thấy đơn hàng cần thanh toán.",
+        );
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingOrder(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [resumeOrderId]);
 
   useEffect(() => {
     return () => {
@@ -100,7 +170,46 @@ export const CheckoutPage = () => {
     return () => window.clearInterval(timer);
   }, [payment?.expiresAt, stage]);
 
-  if (!event || !tier) {
+  if (loadingOrder) {
+    return (
+      <div className="max-w-lg mx-auto px-4 py-16 text-center space-y-4">
+        <Loader2 className="w-8 h-8 text-emerald-400 animate-spin mx-auto" />
+        <p className="text-sm text-slate-400">Đang tải thông tin đơn hàng…</p>
+      </div>
+    );
+  }
+
+  if (orderLoadError) {
+    return (
+      <div className="max-w-lg mx-auto px-4 py-16 text-center space-y-5">
+        <div className="w-16 h-16 rounded-full bg-red-500/10 text-red-400 mx-auto flex items-center justify-center">
+          <AlertCircle className="w-8 h-8" />
+        </div>
+        <div className="space-y-2">
+          <h1 className="text-xl font-bold text-white">Không thể thanh toán đơn hàng</h1>
+          <p className="text-sm text-slate-400">{orderLoadError}</p>
+        </div>
+        <div className="flex items-center justify-center gap-3">
+          <button
+            type="button"
+            onClick={() => navigate("/my-orders")}
+            className="px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-semibold text-sm transition-colors"
+          >
+            Xem đơn hàng của tôi
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate("/")}
+            className="px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm transition-colors"
+          >
+            Khám phá sự kiện
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if ((!event || !tier) && !existingOrder) {
     return (
       <div className="max-w-lg mx-auto px-4 py-16 text-center space-y-5">
         <div className="w-16 h-16 rounded-full bg-slate-800 text-slate-400 mx-auto flex items-center justify-center">
@@ -146,6 +255,11 @@ export const CheckoutPage = () => {
     try {
       let orderId = orderIdRef.current;
       if (!orderId) {
+        if (!event || !tier) {
+          setErrorMsg("Thiếu thông tin đặt vé.");
+          setStage("idle");
+          return;
+        }
         const reservation = await createReservation(
           event.id,
           tier.id,
@@ -277,19 +391,21 @@ export const CheckoutPage = () => {
           <div className="flex justify-between">
             <span className="text-slate-400">Sự kiện:</span>
             <span className="font-semibold text-white text-right max-w-[60%]">
-              {event.title}
+              {displayEventTitle}
             </span>
           </div>
-          {payment?.bookingId && (
+          {(payment?.bookingId || existingOrder?.orderCode) && (
             <div className="flex justify-between">
               <span className="text-slate-400">Mã đơn hàng:</span>
-              <span className="font-mono text-emerald-400">{payment.bookingId}</span>
+              <span className="font-mono text-emerald-400">
+                {payment?.bookingId ?? existingOrder?.orderCode}
+              </span>
             </div>
           )}
           <div className="flex justify-between">
             <span className="text-slate-400">Hạng vé:</span>
-            <span className="font-semibold text-white">
-              {tier.name} (x{quantity})
+            <span className="font-semibold text-white text-right max-w-[60%]">
+              {displayTierSummary}
             </span>
           </div>
           <div className="flex justify-between">
@@ -571,22 +687,37 @@ export const CheckoutPage = () => {
               <div className="flex justify-between gap-2">
                 <span className="text-slate-400 shrink-0">Sự kiện:</span>
                 <span className="font-semibold text-white text-right">
-                  {event.title}
+                  {displayEventTitle}
                 </span>
               </div>
-              <div className="flex justify-between gap-2">
-                <span className="text-slate-400 shrink-0">Hạng vé:</span>
-                <span className="font-semibold text-white text-right">{tier.name}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-400">Số lượng:</span>
-                <span className="font-semibold text-white">{quantity} vé</span>
-              </div>
-              {payment?.bookingId && (
+              {tier ? (
+                <>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-400 shrink-0">Hạng vé:</span>
+                    <span className="font-semibold text-white text-right">{tier.name}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-400">Số lượng:</span>
+                    <span className="font-semibold text-white">{quantity} vé</span>
+                  </div>
+                </>
+              ) : (
+                existingOrder?.items.map((item) => (
+                  <div key={item.id} className="flex justify-between gap-2">
+                    <span className="text-slate-400 shrink-0">
+                      {item.ticketTypeName}:
+                    </span>
+                    <span className="font-semibold text-white text-right">
+                      {item.quantity} vé
+                    </span>
+                  </div>
+                ))
+              )}
+              {(payment?.bookingId || existingOrder?.orderCode) && (
                 <div className="flex justify-between gap-2">
                   <span className="text-slate-400 shrink-0">Mã đơn:</span>
                   <span className="font-mono text-emerald-400 truncate">
-                    {payment.bookingId}
+                    {payment?.bookingId ?? existingOrder?.orderCode}
                   </span>
                 </div>
               )}
