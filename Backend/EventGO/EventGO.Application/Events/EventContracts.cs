@@ -39,8 +39,10 @@ public static class EventStatusTransitions
     private static readonly Dictionary<EventStatus, EventStatus[]> Allowed = new()
     {
         [EventStatus.Draft] = [EventStatus.PendingApproval, EventStatus.Cancelled],
-        [EventStatus.PendingApproval] = [EventStatus.Approved, EventStatus.Rejected],
+        // BR01: Admin duyệt là xuất bản ngay.
+        [EventStatus.PendingApproval] = [EventStatus.Published, EventStatus.Rejected],
         [EventStatus.Rejected] = [EventStatus.PendingApproval],
+        // Dữ liệu cũ (luồng trước BR01): đã duyệt, chờ BTC xuất bản.
         [EventStatus.Approved] = [EventStatus.Published, EventStatus.Cancelled],
         [EventStatus.Published] = [EventStatus.Completed, EventStatus.Cancelled]
     };

@@ -176,22 +176,21 @@ public sealed class EventApprovalFlowTests : IAsyncLifetime
         Assert.Equal("PendingApproval", (await ReadJsonAsync(resubmitted)).GetProperty("status").GetString());
         Assert.True(_notifier.Notifications.Last().IsResubmission);
 
-        // Duyệt (route alias cũ) → Approved, chưa công khai.
+        // BR01: Admin duyệt (route alias cũ) → xuất bản ngay, không cần BTC bấm xuất bản.
         var approved = await SendAsync(
             HttpMethod.Post,
             $"/api/platform-admin/events/{eventId}/approve",
             adminToken,
             new { });
         Assert.Equal(HttpStatusCode.OK, approved.StatusCode);
-        Assert.Equal("Approved", (await ReadJsonAsync(approved)).GetProperty("status").GetString());
-        Assert.Equal(
-            HttpStatusCode.NotFound,
-            (await _client.GetAsync($"/api/events/{eventId}")).StatusCode);
+        var approvedBody = await ReadJsonAsync(approved);
+        Assert.Equal("Published", approvedBody.GetProperty("status").GetString());
+        Assert.NotEqual(JsonValueKind.Null, approvedBody.GetProperty("publishedAt").ValueKind);
 
-        // Người tạo xuất bản → công khai, không lộ thông tin người tạo.
-        var published = await SendAsync(HttpMethod.Post, $"/api/events/{eventId}/publish", customerToken);
-        Assert.Equal(HttpStatusCode.OK, published.StatusCode);
-        Assert.Equal("Published", (await ReadJsonAsync(published)).GetProperty("status").GetString());
+        // Đã công khai thì không xuất bản lại được.
+        Assert.Equal(
+            HttpStatusCode.Conflict,
+            (await SendAsync(HttpMethod.Post, $"/api/events/{eventId}/publish", customerToken)).StatusCode);
 
         var publicEvent = await _client.GetAsync($"/api/events/{eventId}");
         Assert.Equal(HttpStatusCode.OK, publicEvent.StatusCode);
@@ -205,7 +204,7 @@ public sealed class EventApprovalFlowTests : IAsyncLifetime
             HttpStatusCode.Conflict,
             (await SendAsync(HttpMethod.Put, $"/api/events/{eventId}", customerToken, EventRequest("Đổi tên"))).StatusCode);
 
-        // Lịch sử đầy đủ: gửi → từ chối → gửi lại → duyệt → xuất bản.
+        // Lịch sử đầy đủ: gửi → từ chối → gửi lại → duyệt (xuất bản).
         await using var scope = _factory.Services.CreateAsyncScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<EventGoDbContext>();
         var history = (await dbContext.EventApprovalHistories
@@ -215,7 +214,7 @@ public sealed class EventApprovalFlowTests : IAsyncLifetime
             .Select(x => x.ToStatus)
             .ToList();
         Assert.Equal(
-            [EventStatus.PendingApproval, EventStatus.Rejected, EventStatus.PendingApproval, EventStatus.Approved, EventStatus.Published],
+            [EventStatus.PendingApproval, EventStatus.Rejected, EventStatus.PendingApproval, EventStatus.Published],
             history);
     }
 

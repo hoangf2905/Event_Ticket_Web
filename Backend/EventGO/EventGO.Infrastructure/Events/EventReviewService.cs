@@ -57,19 +57,35 @@ public sealed class EventReviewService : IEventReviewService
             return new(null, EventError.NotFound);
         }
 
-        if (!EventStatusTransitions.CanTransition(evt.Status, EventStatus.Approved))
+        if (!EventStatusTransitions.CanTransition(evt.Status, EventStatus.Published))
         {
             return new(null, EventError.InvalidStatus);
         }
 
         var now = _timeProvider.GetUtcNow();
+        var errors = new List<string>();
         if (evt.EndsAt <= now)
         {
-            return new(null, EventError.Invalid, ["Sự kiện đã kết thúc, không thể duyệt."]);
+            errors.Add("Sự kiện đã kết thúc, không thể duyệt.");
         }
 
-        // Duyệt chưa công khai: tổ chức tự xuất bản (POST /api/events/{id}/publish).
-        evt.Status = EventStatus.Approved;
+        // Loại vé có thể bị tắt qua API ticket-types trong lúc chờ duyệt.
+        if (!await _dbContext.TicketTypes.AnyAsync(
+                x => x.EventId == evt.Id && x.IsActive,
+                cancellationToken))
+        {
+            errors.Add("Sự kiện phải có ít nhất một loại vé đang mở.");
+        }
+
+        if (errors.Count > 0)
+        {
+            return new(null, EventError.Invalid, errors);
+        }
+
+        // BR01, UC23 bước 5: duyệt là xuất bản ngay. Duyệt lại sau khi sửa
+        // (FR17) giữ thời điểm xuất bản lần đầu.
+        evt.Status = EventStatus.Published;
+        evt.PublishedAt ??= now;
         evt.UpdatedAt = now;
 
         return await SaveReviewAsync(

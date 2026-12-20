@@ -73,7 +73,7 @@ public sealed class AdminAuditLogApiTests : IAsyncLifetime
         Assert.Equal(eventId.ToString(), log.TargetId);
         Assert.Equal(adminId, log.ActorUserId);
         Assert.Contains("\"status\":\"PendingApproval\"", log.BeforeJson);
-        Assert.Contains("\"status\":\"Approved\"", log.AfterJson);
+        Assert.Contains("\"status\":\"Published\"", log.AfterJson);
     }
 
     [Fact]

@@ -141,25 +141,18 @@ public sealed class EventLifecycleApiTests : IAsyncLifetime
         var approved = await SendAsync(HttpMethod.Post, $"/api/admin/events/{eventId}/approve", adminToken, new { note = "OK" });
         Assert.Equal(HttpStatusCode.OK, approved.StatusCode);
         var approvedBody = await ReadJsonAsync(approved);
-        Assert.Equal("Approved", approvedBody.GetProperty("status").GetString());
+        // BR01: duyệt là xuất bản ngay.
+        Assert.Equal("Published", approvedBody.GetProperty("status").GetString());
         Assert.Equal("OK", approvedBody.GetProperty("lastReviewNote").GetString());
+        Assert.NotEqual(JsonValueKind.Null, approvedBody.GetProperty("publishedAt").ValueKind);
 
-        // Đã duyệt nhưng chưa xuất bản: chưa công khai; không sửa được nữa.
-        Assert.Equal(HttpStatusCode.NotFound, (await _client.GetAsync($"/api/events/{slug}")).StatusCode);
-        await AssertMessageAsync(
-            await SendAsync(HttpMethod.Put, $"/api/events/{eventId}", org.OwnerToken, EventBody("Đổi")),
-            HttpStatusCode.Conflict);
-
-        // Staff không xuất bản được.
+        // Staff không gọi được xuất bản; Owner gọi lại thì sai trạng thái.
         await AssertMessageAsync(
             await SendAsync(HttpMethod.Post, $"/api/events/{eventId}/publish", org.StaffToken),
             HttpStatusCode.Forbidden);
-
-        var published = await SendAsync(HttpMethod.Post, $"/api/events/{eventId}/publish", org.OwnerToken);
-        Assert.Equal(HttpStatusCode.OK, published.StatusCode);
-        var publishedBody = await ReadJsonAsync(published);
-        Assert.Equal("Published", publishedBody.GetProperty("status").GetString());
-        Assert.NotEqual(JsonValueKind.Null, publishedBody.GetProperty("publishedAt").ValueKind);
+        await AssertMessageAsync(
+            await SendAsync(HttpMethod.Post, $"/api/events/{eventId}/publish", org.OwnerToken),
+            HttpStatusCode.Conflict);
 
         // Công khai theo slug và theo id, không lộ thông tin quản trị.
         var publicBySlug = await _client.GetAsync($"/api/events/{slug}");
@@ -191,11 +184,49 @@ public sealed class EventLifecycleApiTests : IAsyncLifetime
                 (EventStatus.Draft, EventStatus.PendingApproval),
                 (EventStatus.PendingApproval, EventStatus.Rejected),
                 (EventStatus.Rejected, EventStatus.PendingApproval),
-                (EventStatus.PendingApproval, EventStatus.Approved),
-                (EventStatus.Approved, EventStatus.Published),
+                (EventStatus.PendingApproval, EventStatus.Published),
                 (EventStatus.Published, EventStatus.Cancelled)
             ],
             history);
+    }
+
+    // Duyệt là xuất bản ngay, nên phải còn loại vé đang mở như khi xuất bản.
+    [Fact]
+    public async Task Approve_without_active_ticket_type_returns_400_and_stays_pending()
+    {
+        var org = await CreateOrganizationAsync();
+        var (adminToken, _) = await CreateUserAsync("admin", SystemRoles.PlatformAdmin);
+        var eventId = await CreateDraftAsync(org);
+        Assert.Equal(HttpStatusCode.OK,
+            (await SendAsync(HttpMethod.Post, $"/api/events/{eventId}/submit", org.OwnerToken)).StatusCode);
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<EventGoDbContext>();
+            await db.TicketTypes.Where(x => x.EventId == eventId)
+                .ExecuteUpdateAsync(x => x.SetProperty(t => t.IsActive, false));
+        }
+
+        await AssertMessageAsync(
+            await SendAsync(HttpMethod.Post, $"/api/admin/events/{eventId}/approve", adminToken, new { }),
+            HttpStatusCode.BadRequest,
+            withErrors: true);
+
+        await using var check = _factory.Services.CreateAsyncScope();
+        var checkDb = check.ServiceProvider.GetRequiredService<EventGoDbContext>();
+        Assert.Equal(EventStatus.PendingApproval, (await checkDb.Events.SingleAsync(x => x.Id == eventId)).Status);
+    }
+
+    // Dữ liệu cũ: sự kiện đã duyệt theo luồng trước (Approved) vẫn xuất bản được.
+    [Fact]
+    public async Task Legacy_approved_event_can_still_be_published()
+    {
+        var org = await CreateOrganizationAsync();
+        var eventId = await SeedEventAsync(org.Id, org.OwnerId, "Sự kiện duyệt cũ", EventStatus.Approved);
+
+        var published = await SendAsync(HttpMethod.Post, $"/api/events/{eventId}/publish", org.OwnerToken);
+
+        Assert.Equal(HttpStatusCode.OK, published.StatusCode);
+        Assert.Equal("Published", (await ReadJsonAsync(published)).GetProperty("status").GetString());
     }
 
     [Fact]
