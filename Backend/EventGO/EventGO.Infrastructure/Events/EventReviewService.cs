@@ -127,6 +127,16 @@ public sealed class EventReviewService : IEventReviewService
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
+        // Ghi chú duyệt gần nhất (cùng cách EventReadModel tính LastReviewNote),
+        // đọc trước khi thêm dòng lịch sử mới để làm giá trị "trước" của nhật ký.
+        var previousReviewNote = (await _dbContext.EventApprovalHistories
+                .AsNoTracking()
+                .Where(x => x.EventId == evt.Id
+                    && x.FromStatus == EventStatus.PendingApproval)
+                .Select(x => new { x.Note, x.CreatedAt })
+                .ToListAsync(cancellationToken))
+            .MaxBy(x => x.CreatedAt)?.Note;
+
         _dbContext.EventApprovalHistories.Add(new EventApprovalHistory
         {
             EventId = evt.Id,
@@ -144,8 +154,8 @@ public sealed class EventReviewService : IEventReviewService
                 : AdminAuditActions.EventApprove,
             AdminAuditTargets.Event,
             evt.Id.ToString(),
-            new { status = fromStatus.ToString() },
-            new { status = evt.Status.ToString(), note },
+            new { status = fromStatus.ToString(), lastReviewNote = previousReviewNote },
+            new { status = evt.Status.ToString(), lastReviewNote = note },
             evt.Status == EventStatus.Rejected ? note : null);
 
         try

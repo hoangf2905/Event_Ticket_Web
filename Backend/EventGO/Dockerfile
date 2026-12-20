@@ -24,6 +24,10 @@ EXPOSE 8080
 
 COPY --from=build /app/publish .
 
+# Serilog ghi lỗi vận hành vào /app/logs; user không phải root cần quyền ghi.
+# Gắn volume vào /app/logs để giữ log khi container bị thay.
+RUN mkdir -p /app/logs && chown $APP_UID /app/logs
+
 USER $APP_UID
 
 ENTRYPOINT ["dotnet", "EventGO.API.dll"]

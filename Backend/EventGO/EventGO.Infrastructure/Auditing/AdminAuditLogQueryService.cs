@@ -17,6 +17,23 @@ public sealed class AdminAuditLogQueryService : IAdminAuditLogQueryService
         AdminAuditLogQuery query,
         CancellationToken cancellationToken = default)
     {
+        var results = BuildQuery(query);
+
+        var totalCount = await results.CountAsync(cancellationToken);
+        var items = await results
+            .Skip((query.Page - 1) * query.PageSize)
+            .Take(query.PageSize)
+            .ToListAsync(cancellationToken);
+
+        return (items, totalCount);
+    }
+
+    /// <summary>
+    /// Lọc và sắp xếp, chưa phân trang. Sắp phụ theo Id để các dòng cùng
+    /// thời điểm luôn có thứ tự cố định, phân trang không lặp hay sót dòng.
+    /// </summary>
+    public IQueryable<AdminAuditLogResponse> BuildQuery(AdminAuditLogQuery query)
+    {
         var logs = _dbContext.AdminAuditLogs.AsNoTracking();
 
         if (query.ActorUserId is { } actorUserId)
@@ -42,6 +59,12 @@ public sealed class AdminAuditLogQueryService : IAdminAuditLogQueryService
             logs = logs.Where(x => x.TargetId == targetId);
         }
 
+        if (!string.IsNullOrWhiteSpace(query.CorrelationId))
+        {
+            var correlationId = query.CorrelationId.Trim();
+            logs = logs.Where(x => x.CorrelationId == correlationId);
+        }
+
         if (query.From is { } from)
         {
             logs = logs.Where(x => x.CreatedAt >= from);
@@ -52,13 +75,11 @@ public sealed class AdminAuditLogQueryService : IAdminAuditLogQueryService
             logs = logs.Where(x => x.CreatedAt <= to);
         }
 
-        var totalCount = await logs.CountAsync(cancellationToken);
-
-        var items = await (
+        return
             from log in logs
             join user in _dbContext.Users.AsNoTracking()
                 on log.ActorUserId equals user.Id
-            orderby log.CreatedAt descending
+            orderby log.CreatedAt descending, log.Id descending
             select new AdminAuditLogResponse(
                 log.Id,
                 log.ActorUserId,
@@ -71,12 +92,7 @@ public sealed class AdminAuditLogQueryService : IAdminAuditLogQueryService
                 log.AfterJson,
                 log.Reason,
                 log.IpAddress,
-                log.CreatedAt)
-        )
-            .Skip((query.Page - 1) * query.PageSize)
-            .Take(query.PageSize)
-            .ToListAsync(cancellationToken);
-
-        return (items, totalCount);
+                log.CorrelationId,
+                log.CreatedAt);
     }
 }

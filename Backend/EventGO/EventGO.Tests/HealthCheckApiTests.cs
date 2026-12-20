@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using EventGO.Infrastructure.Persistence;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
@@ -122,6 +123,80 @@ public sealed class HealthCheckApiTests
 
         Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
         Assert.Equal("boom-500", Assert.Single(response.Headers.GetValues("X-Correlation-Id")));
+    }
+
+    // Trình duyệt (SPA) chỉ đọc được header nếu CORS cho phép.
+    [Fact]
+    public async Task Cors_exposes_correlation_id_to_browser()
+    {
+        await using var factory = new AuthApiFactory();
+        using var client = factory.CreateClient();
+        await factory.InitializeDatabaseAsync();
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/health");
+        request.Headers.Add("Origin", "http://localhost:5173");
+        var response = await client.SendAsync(request);
+
+        var exposed = string.Join(",", response.Headers.GetValues("Access-Control-Expose-Headers"));
+        Assert.Contains("X-Correlation-Id", exposed, StringComparison.OrdinalIgnoreCase);
+    }
+
+    // Vận hành chỉnh mức log bằng cấu hình (biến môi trường Serilog__MinimumLevel__Default).
+    [Fact]
+    public async Task Serilog_minimum_level_can_be_set_from_configuration()
+    {
+        await using var baseFactory = new AuthApiFactory();
+        await using var factory = baseFactory.WithWebHostBuilder(builder =>
+            builder.UseSetting("Serilog:MinimumLevel:Default", "Warning"));
+
+        var logger = factory.Services.GetRequiredService<Serilog.ILogger>();
+
+        Assert.False(logger.IsEnabled(Serilog.Events.LogEventLevel.Information));
+        Assert.True(logger.IsEnabled(Serilog.Events.LogEventLevel.Warning));
+    }
+
+    [Fact]
+    public async Task Serilog_defaults_to_information_without_configuration()
+    {
+        await using var factory = new AuthApiFactory();
+
+        var logger = factory.Services.GetRequiredService<Serilog.ILogger>();
+
+        Assert.True(logger.IsEnabled(Serilog.Events.LogEventLevel.Information));
+    }
+
+    // Development vẫn hiện trang lỗi chi tiết cho lập trình viên, và vẫn có CorrelationId.
+    [Fact]
+    public async Task Development_server_error_shows_exception_details_with_correlation_id()
+    {
+        await using var baseFactory = new AuthApiFactory();
+        await using var factory = baseFactory.WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment("Development");
+            builder.ConfigureServices(services =>
+            {
+                services.RemoveAll<DbContextOptions<EventGoDbContext>>();
+                services.RemoveAll<IDbContextOptionsConfiguration<EventGoDbContext>>();
+                services.RemoveAll<EventGoDbContext>();
+
+                var missingDbPath = Path.Combine(
+                    Path.GetTempPath(),
+                    $"eventgo-missing-{Guid.NewGuid():N}.db");
+
+                services.AddDbContext<EventGoDbContext>(options =>
+                    options.UseSqlite($"Data Source={missingDbPath};Mode=ReadOnly"));
+            });
+        });
+        using var client = factory.CreateClient();
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/events");
+        request.Headers.Add("X-Correlation-Id", "dev-500");
+        request.Headers.Add("Accept", "text/plain");
+        var response = await client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        Assert.Equal("dev-500", Assert.Single(response.Headers.GetValues("X-Correlation-Id")));
+        Assert.Contains("Exception", await response.Content.ReadAsStringAsync());
     }
 
     [Theory]

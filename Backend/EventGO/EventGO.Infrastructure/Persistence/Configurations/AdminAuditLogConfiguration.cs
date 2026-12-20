@@ -43,6 +43,9 @@ public class AdminAuditLogConfiguration : IEntityTypeConfiguration<AdminAuditLog
         builder.HasIndex(x => x.CreatedAt);
         builder.HasIndex(x => new { x.ActorUserId, x.CreatedAt });
         builder.HasIndex(x => new { x.Action, x.CreatedAt });
+        // Lịch sử của một đối tượng và tra theo CorrelationId.
+        builder.HasIndex(x => new { x.TargetType, x.TargetId, x.CreatedAt });
+        builder.HasIndex(x => x.CorrelationId);
 
         builder.HasOne<ApplicationUser>()
             .WithMany()

@@ -3,9 +3,14 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using EventGO.Application.Auditing;
 using EventGO.Application.Authentication;
 using EventGO.Application.Events;
+using EventGO.Domain.Entities;
+using EventGO.Infrastructure.Auditing;
+using EventGO.Infrastructure.Identity;
 using EventGO.Infrastructure.Persistence;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
@@ -266,6 +271,221 @@ public sealed class AdminAuditLogApiTests : IAsyncLifetime
         Assert.Equal(correlationId, Assert.Single(await db.AdminAuditLogs.ToListAsync()).CorrelationId);
     }
 
+    [Fact]
+    public async Task Rejecting_again_records_previous_review_note_in_before()
+    {
+        var (creatorToken, _, _) = await CreateUserAsync("audit-creator");
+        var (adminToken, _, _) = await CreateUserAsync("audit-admin", SystemRoles.PlatformAdmin);
+        var eventId = await CreatePendingEventAsync(creatorToken);
+
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(
+            HttpMethod.Post, $"/api/admin/events/{eventId}/reject", adminToken, new { note = "Thiếu ảnh." })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(
+            HttpMethod.Post, $"/api/events/{eventId}/submit", creatorToken)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(
+            HttpMethod.Post, $"/api/admin/events/{eventId}/reject", adminToken, new { note = "Sai giờ." })).StatusCode);
+
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<EventGoDbContext>();
+        var logs = (await db.AdminAuditLogs.ToListAsync()).OrderBy(x => x.CreatedAt).ToList();
+        Assert.Equal(2, logs.Count);
+        Assert.Contains("\"lastReviewNote\":null", logs[0].BeforeJson);
+        Assert.Contains("\"lastReviewNote\":\"Thiếu ảnh.\"", logs[0].AfterJson);
+        Assert.Contains("\"lastReviewNote\":\"Thiếu ảnh.\"", logs[1].BeforeJson);
+        Assert.Contains("\"lastReviewNote\":\"Sai giờ.\"", logs[1].AfterJson);
+    }
+
+    // Lỗi lưu xảy ra SAU khi đã gọi Add: cả thao tác lẫn nhật ký đều không được lưu.
+    [Fact]
+    public async Task Save_failure_after_audit_add_persists_neither_action_nor_audit()
+    {
+        var (creatorToken, _, _) = await CreateUserAsync("audit-creator");
+        var (adminToken, _, _) = await CreateUserAsync("audit-admin", SystemRoles.PlatformAdmin);
+        var eventId = await CreatePendingEventAsync(creatorToken);
+
+        await using var failingFactory = _factory.WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services =>
+            {
+                services.AddScoped<AdminAuditLogger>();
+                services.RemoveAll<IAdminAuditLogger>();
+                services.AddScoped<IAdminAuditLogger>(sp => new SaveBreakingAuditLogger(
+                    sp.GetRequiredService<AdminAuditLogger>(),
+                    sp.GetRequiredService<EventGoDbContext>()));
+            }));
+        using var failingClient = failingFactory.CreateClient();
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/admin/events/{eventId}/approve")
+        {
+            Content = new StringContent("{}", Encoding.UTF8, "application/json")
+        };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", adminToken);
+
+        var response = await failingClient.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<EventGoDbContext>();
+        Assert.Equal(0, await db.AdminAuditLogs.CountAsync());
+        Assert.Equal(
+            EventGO.Domain.Enums.EventStatus.PendingApproval,
+            (await db.Events.SingleAsync(x => x.Id == eventId)).Status);
+    }
+
+    [Fact]
+    public async Task Category_update_status_audit_records_is_active_change()
+    {
+        var (adminToken, _, _) = await CreateUserAsync("audit-admin", SystemRoles.PlatformAdmin);
+        var create = await SendAsync(
+            HttpMethod.Post, "/api/event-categories", adminToken, new { name = "Hội chợ" });
+        Assert.Equal(HttpStatusCode.Created, create.StatusCode);
+        var categoryId = (await ReadJsonAsync(create)).GetProperty("id").GetGuid();
+
+        var disable = await SendAsync(
+            HttpMethod.Patch, $"/api/event-categories/{categoryId}/status", adminToken, new { isActive = false });
+        Assert.Equal(HttpStatusCode.OK, disable.StatusCode);
+
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<EventGoDbContext>();
+        var log = Assert.Single(await db.AdminAuditLogs
+            .Where(x => x.Action == "category.update-status")
+            .ToListAsync());
+        Assert.Equal(categoryId.ToString(), log.TargetId);
+        Assert.Contains("\"isActive\":true", log.BeforeJson);
+        Assert.Contains("\"isActive\":false", log.AfterJson);
+    }
+
+    // Admin khác vừa đổi trạng thái sau khi người dùng đã được nạp: dữ liệu
+    // "trước" đã cũ nên thao tác phải bị từ chối, không ghi nhật ký sai.
+    [Fact]
+    public async Task Status_update_on_stale_user_is_rejected_without_audit()
+    {
+        var (_, targetId, _) = await CreateUserAsync("audit-stale");
+        var (adminToken, adminId, _) = await CreateUserAsync("audit-admin", SystemRoles.PlatformAdmin);
+
+        await using var staleScope = _factory.Services.CreateAsyncScope();
+        var staleUsers = staleScope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        Assert.True((await staleUsers.FindByIdAsync(targetId.ToString()))!.IsActive);
+
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(
+            HttpMethod.Put, $"/api/platform-admin/users/{targetId}/status", adminToken, new { isActive = false })).StatusCode);
+
+        var staleService = staleScope.ServiceProvider.GetRequiredService<IAccountAdministrationService>();
+        var result = await staleService.UpdateAccountStatusAsync(adminId, targetId, false);
+
+        Assert.Equal(AccountAdministrationError.Conflict, result.Error);
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<EventGoDbContext>();
+        var log = Assert.Single(await db.AdminAuditLogs.ToListAsync());
+        Assert.Contains("\"isActive\":true", log.BeforeJson);
+    }
+
+    [Fact]
+    public async Task Anonymous_gets_401_on_audit_logs()
+    {
+        var response = await _client.GetAsync("/api/admin/audit-logs");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task From_after_to_returns_400()
+    {
+        var (adminToken, _, _) = await CreateUserAsync("audit-admin", SystemRoles.PlatformAdmin);
+
+        var response = await SendAsync(
+            HttpMethod.Get,
+            "/api/admin/audit-logs?from=2026-12-20T10:00:00Z&to=2026-12-19T10:00:00Z",
+            adminToken);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    // Nhiều dòng cùng thời điểm vẫn phải có thứ tự cố định để phân trang không lặp/sót.
+    [Fact]
+    public async Task Rows_with_same_created_at_are_ordered_by_id_descending()
+    {
+        var (adminToken, adminId, _) = await CreateUserAsync("audit-admin", SystemRoles.PlatformAdmin);
+        var at = DateTimeOffset.UtcNow;
+        // Chèn theo thứ tự 2, 1, 3 để thứ tự chèn khác thứ tự Id.
+        var ids = new[] { 2, 1, 3 }
+            .Select(i => Guid.Parse($"00000000-0000-0000-0000-00000000000{i}"))
+            .ToList();
+        await using (var seedScope = _factory.Services.CreateAsyncScope())
+        {
+            var seedDb = seedScope.ServiceProvider.GetRequiredService<EventGoDbContext>();
+            foreach (var id in ids)
+            {
+                seedDb.AdminAuditLogs.Add(new AdminAuditLog
+                {
+                    Id = id,
+                    ActorUserId = adminId,
+                    Action = "category.create",
+                    TargetType = "EventCategory",
+                    TargetId = id.ToString(),
+                    CreatedAt = at
+                });
+            }
+            await seedDb.SaveChangesAsync();
+        }
+
+        var seen = new List<Guid>();
+        for (var page = 1; page <= 3; page++)
+        {
+            var items = await ReadJsonAsync(await SendAsync(
+                HttpMethod.Get, $"/api/admin/audit-logs?page={page}&pageSize=1", adminToken));
+            seen.Add(Assert.Single(items.EnumerateArray()).GetProperty("id").GetGuid());
+        }
+
+        Assert.Equal(ids.OrderByDescending(x => x.ToString()), seen);
+    }
+
+    // SQLite tình cờ trả đúng thứ tự; SQL Server thì không bảo đảm. Câu SQL
+    // phải sắp phụ theo Id để thứ tự cố định trên mọi CSDL.
+    [Fact]
+    public void Search_query_orders_by_created_at_then_id_descending()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var service = ActivatorUtilities.CreateInstance<AdminAuditLogQueryService>(scope.ServiceProvider);
+
+        var sql = service.BuildQuery(new AdminAuditLogQuery()).ToQueryString();
+
+        Assert.Matches("ORDER BY [^\n]*\"CreatedAt\" DESC, [^\n]*\"Id\" DESC", sql);
+    }
+
+    [Fact]
+    public async Task Response_has_correlation_id_and_can_filter_by_it()
+    {
+        var (adminToken, _, _) = await CreateUserAsync("audit-admin", SystemRoles.PlatformAdmin);
+        using var create = new HttpRequestMessage(HttpMethod.Post, "/api/event-categories")
+        {
+            Content = new StringContent(
+                JsonSerializer.Serialize(new { name = "Triển lãm" }), Encoding.UTF8, "application/json")
+        };
+        create.Headers.Authorization = new AuthenticationHeaderValue("Bearer", adminToken);
+        create.Headers.Add("X-Correlation-Id", "trace-abc-1");
+        Assert.Equal(HttpStatusCode.Created, (await _client.SendAsync(create)).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await SendAsync(
+            HttpMethod.Post, "/api/event-categories", adminToken, new { name = "Hội thảo" })).StatusCode);
+
+        var filtered = await ReadJsonAsync(await SendAsync(
+            HttpMethod.Get, "/api/admin/audit-logs?correlationId=trace-abc-1", adminToken));
+
+        var item = Assert.Single(filtered.EnumerateArray());
+        Assert.Equal("trace-abc-1", item.GetProperty("correlationId").GetString());
+    }
+
+    [Fact]
+    public void Model_has_indexes_for_target_history_and_correlation_lookup()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<EventGoDbContext>();
+        var indexes = db.Model.FindEntityType(typeof(AdminAuditLog))!.GetIndexes()
+            .Select(i => string.Join(",", i.Properties.Select(p => p.Name)))
+            .ToList();
+
+        Assert.Contains("TargetType,TargetId,CreatedAt", indexes);
+        Assert.Contains("CorrelationId", indexes);
+    }
+
     // ───────────────────────── Helpers ─────────────────────────
 
     private async Task<Guid> CreatePendingEventAsync(string token)
@@ -334,4 +554,28 @@ public sealed class AdminAuditLogApiTests : IAsyncLifetime
 
     private static async Task<JsonElement> ReadJsonAsync(HttpResponseMessage response) =>
         JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.Clone();
+
+    /// <summary>Gọi logger thật rồi thêm một dòng vi phạm khóa ngoại để SaveChanges thất bại.</summary>
+    private sealed class SaveBreakingAuditLogger(IAdminAuditLogger inner, EventGoDbContext db)
+        : IAdminAuditLogger
+    {
+        public void Add(
+            Guid actorUserId,
+            string action,
+            string targetType,
+            string targetId,
+            object? before,
+            object? after,
+            string? reason = null)
+        {
+            inner.Add(actorUserId, action, targetType, targetId, before, after, reason);
+            db.AdminAuditLogs.Add(new AdminAuditLog
+            {
+                ActorUserId = Guid.NewGuid(),
+                Action = "broken",
+                TargetType = "Broken",
+                TargetId = "broken"
+            });
+        }
+    }
 }

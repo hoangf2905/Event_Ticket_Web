@@ -21,11 +21,13 @@ const string LogTemplate =
 builder.Host.UseSerilog((context, services, logger) =>
 {
     logger
-        .ReadFrom.Configuration(context.Configuration)
-        .ReadFrom.Services(services)
+        // Mặc định trước, cấu hình (mục "Serilog", vd. biến môi trường
+        // Serilog__MinimumLevel__Default=Warning) đọc sau nên ghi đè được.
         .MinimumLevel.Information()
         .MinimumLevel.Override("Microsoft.AspNetCore", LogEventLevel.Warning)
         .MinimumLevel.Override("Microsoft.EntityFrameworkCore", LogEventLevel.Warning)
+        .ReadFrom.Configuration(context.Configuration)
+        .ReadFrom.Services(services)
         .Enrich.FromLogContext()
         .WriteTo.Console(outputTemplate: LogTemplate);
 
@@ -131,7 +133,10 @@ builder.Services.AddCors(options =>
             .AllowAnyHeader()
             .AllowAnyMethod()
             // Tổng số kết quả của GET /api/events (body vẫn là mảng thuần).
-            .WithExposedHeaders(EventGO.API.Controllers.EventsController.TotalCountHeader);
+            .WithExposedHeaders(
+                EventGO.API.Controllers.EventsController.TotalCountHeader,
+                // Để giao diện hiện mã tra cứu khi báo lỗi.
+                CorrelationIdMiddleware.HeaderName);
     });
 });
 
@@ -152,7 +157,15 @@ app.UseRouting();
 app.UseMiddleware<CorrelationIdMiddleware>();
 app.UseSerilogRequestLogging();
 // Đặt sau CorrelationId để log lỗi 500 mang CorrelationId và response vẫn có header.
-app.UseExceptionHandler();
+// Development: trang lỗi chi tiết cho lập trình viên; môi trường khác: ProblemDetails.
+if (app.Environment.IsDevelopment())
+{
+    app.UseDeveloperExceptionPage();
+}
+else
+{
+    app.UseExceptionHandler();
+}
 
 app.UseCors("Frontend");
 

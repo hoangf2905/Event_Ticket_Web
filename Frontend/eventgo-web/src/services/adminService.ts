@@ -135,6 +135,8 @@ export interface AuditLogQueryParams {
   action?: string;
   targetType?: string;
   targetId?: string;
+  /** Mã tra cứu request (header X-Correlation-Id) */
+  correlationId?: string;
   /** ISO 8601 */
   from?: string;
   /** ISO 8601 */

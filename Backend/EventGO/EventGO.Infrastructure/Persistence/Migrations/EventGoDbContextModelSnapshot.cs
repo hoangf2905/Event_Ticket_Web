@@ -69,11 +69,15 @@ namespace EventGO.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("CorrelationId");
+
                     b.HasIndex("CreatedAt");
 
                     b.HasIndex("Action", "CreatedAt");
 
                     b.HasIndex("ActorUserId", "CreatedAt");
+
+                    b.HasIndex("TargetType", "TargetId", "CreatedAt");
 
                     b.ToTable("AdminAuditLogs", (string)null);
                 });

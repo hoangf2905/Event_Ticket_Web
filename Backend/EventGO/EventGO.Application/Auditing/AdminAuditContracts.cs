@@ -61,6 +61,10 @@ public sealed class AdminAuditLogQuery : IValidatableObject
     [StringLength(64)]
     public string? TargetId { get; set; }
 
+    /// <summary>Tra từ một dòng nhật ký sang các dòng log cùng request (header X-Correlation-Id).</summary>
+    [StringLength(64)]
+    public string? CorrelationId { get; set; }
+
     public DateTimeOffset? From { get; set; }
 
     public DateTimeOffset? To { get; set; }
@@ -93,6 +97,7 @@ public sealed record AdminAuditLogResponse(
     string? AfterJson,
     string? Reason,
     string? IpAddress,
+    string? CorrelationId,
     DateTimeOffset CreatedAt);
 
 public interface IAdminAuditLogQueryService

@@ -273,6 +273,8 @@ export interface AdminAuditLogItem {
   afterJson: string | null;
   reason: string | null;
   ipAddress: string | null;
+  /** Mã tra cứu request (header X-Correlation-Id), dùng để tìm log máy chủ */
+  correlationId: string | null;
   createdAt: string;
 }
 
