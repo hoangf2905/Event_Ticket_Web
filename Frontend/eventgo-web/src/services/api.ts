@@ -108,10 +108,15 @@ async function refreshAccessToken(): Promise<string | null> {
     return refreshTokenPromise;
 }
 
-export async function api<T>(
+export interface ApiResponse<T> {
+    data: T;
+    headers: Headers;
+}
+
+export async function apiWithHeaders<T>(
     path: string,
     options: CustomRequestInit = {},
-): Promise<T> {
+): Promise<ApiResponse<T>> {
     const headers = new Headers(options.headers);
 
     if (options.body !== undefined && !(options.body instanceof FormData)) {
@@ -152,7 +157,7 @@ export async function api<T>(
                 }
                 retryHeaders.set("Authorization", `Bearer ${newAccessToken}`);
 
-                return api<T>(path, {
+                return apiWithHeaders<T>(path, {
                     ...options,
                     headers: retryHeaders,
                     _isRetry: true,
@@ -218,5 +223,13 @@ export async function api<T>(
         throw new ApiError(message || fallback, response.status);
     }
 
-    return data as T;
+    return { data: data as T, headers: response.headers };
+}
+
+export async function api<T>(
+    path: string,
+    options: CustomRequestInit = {},
+): Promise<T> {
+    const { data } = await apiWithHeaders<T>(path, options);
+    return data;
 }
