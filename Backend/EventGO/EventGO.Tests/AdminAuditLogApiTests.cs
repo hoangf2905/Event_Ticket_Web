@@ -155,6 +155,36 @@ public sealed class AdminAuditLogApiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Category_update_audit_records_description_change()
+    {
+        var (adminToken, _, _) = await CreateUserAsync("audit-admin", SystemRoles.PlatformAdmin);
+        var create = await SendAsync(
+            HttpMethod.Post,
+            "/api/event-categories",
+            adminToken,
+            new { name = "Ẩm thực", description = "Mô tả cũ" });
+        Assert.Equal(HttpStatusCode.Created, create.StatusCode);
+        var created = await ReadJsonAsync(create);
+        var categoryId = created.GetProperty("id").GetGuid();
+        var slug = created.GetProperty("slug").GetString();
+
+        var update = await SendAsync(
+            HttpMethod.Put,
+            $"/api/event-categories/{categoryId}",
+            adminToken,
+            new { name = "Ẩm thực", slug, description = "Mô tả mới" });
+        Assert.Equal(HttpStatusCode.OK, update.StatusCode);
+
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<EventGoDbContext>();
+        var log = Assert.Single(await db.AdminAuditLogs
+            .Where(x => x.Action == "category.update")
+            .ToListAsync());
+        Assert.Contains("\"description\":\"Mô tả cũ\"", log.BeforeJson);
+        Assert.Contains("\"description\":\"Mô tả mới\"", log.AfterJson);
+    }
+
+    [Fact]
     public async Task Customer_gets_403_on_audit_logs()
     {
         var (customerToken, _, _) = await CreateUserAsync("audit-customer");

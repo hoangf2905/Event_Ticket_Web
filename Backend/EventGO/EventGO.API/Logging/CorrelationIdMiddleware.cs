@@ -30,7 +30,13 @@ public sealed class CorrelationIdMiddleware
 
         // AdminAuditLogger đọc TraceIdentifier để ghi vào nhật ký quản trị.
         context.TraceIdentifier = correlationId;
-        context.Response.Headers[HeaderName] = correlationId;
+        // Đặt lúc response bắt đầu gửi: trình xử lý lỗi gọi Response.Clear()
+        // sẽ xóa header đặt sớm, nên lỗi 500 vẫn phải mang CorrelationId.
+        context.Response.OnStarting(() =>
+        {
+            context.Response.Headers[HeaderName] = correlationId;
+            return Task.CompletedTask;
+        });
 
         using (LogContext.PushProperty(LogPropertyName, correlationId))
         {

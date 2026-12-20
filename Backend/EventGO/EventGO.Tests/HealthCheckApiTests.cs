@@ -93,6 +93,37 @@ public sealed class HealthCheckApiTests
         Assert.Equal("abc-123", Assert.Single(response.Headers.GetValues("X-Correlation-Id")));
     }
 
+    // Lỗi 500 là lúc cần CorrelationId nhất để tra log, nên header phải còn.
+    [Fact]
+    public async Task Server_error_response_keeps_correlation_id()
+    {
+        await using var baseFactory = new AuthApiFactory();
+        await using var factory = baseFactory.WithWebHostBuilder(builder =>
+        {
+            builder.ConfigureServices(services =>
+            {
+                services.RemoveAll<DbContextOptions<EventGoDbContext>>();
+                services.RemoveAll<IDbContextOptionsConfiguration<EventGoDbContext>>();
+                services.RemoveAll<EventGoDbContext>();
+
+                var missingDbPath = Path.Combine(
+                    Path.GetTempPath(),
+                    $"eventgo-missing-{Guid.NewGuid():N}.db");
+
+                services.AddDbContext<EventGoDbContext>(options =>
+                    options.UseSqlite($"Data Source={missingDbPath};Mode=ReadOnly"));
+            });
+        });
+        using var client = factory.CreateClient();
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/events");
+        request.Headers.Add("X-Correlation-Id", "boom-500");
+        var response = await client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        Assert.Equal("boom-500", Assert.Single(response.Headers.GetValues("X-Correlation-Id")));
+    }
+
     [Theory]
     [InlineData("abc 123")]
     [InlineData("abc<script>")]

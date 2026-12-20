@@ -47,9 +47,9 @@ An invalid value returns `400` with validation details.
 | `event.reject` | `Event` | `{ status }` / `{ status, note }`; `reason` = rejection note |
 | `user.assign-role` | `User` | `{ roles }` / `{ roles }` |
 | `user.update-status` | `User` | `{ isActive }` / `{ isActive }` |
-| `category.create` | `EventCategory` | `null` / `{ name, slug, isActive }` |
-| `category.update` | `EventCategory` | `{ name, slug, isActive }` / same |
-| `category.update-status` | `EventCategory` | `{ name, slug, isActive }` / same |
+| `category.create` | `EventCategory` | `null` / `{ name, slug, description, isActive }` |
+| `category.update` | `EventCategory` | `{ name, slug, description, isActive }` / same |
+| `category.update-status` | `EventCategory` | `{ name, slug, description, isActive }` / same |
 
 `event.hide`, `user.create` and `organizer-application.*` are reserved for
 the features that add those admin actions.

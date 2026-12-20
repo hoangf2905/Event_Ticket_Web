@@ -75,6 +75,9 @@ builder.Services.AddSwaggerGen(options =>
 });
 
 builder.Services.AddInfrastructure(builder.Configuration);
+// Lỗi chưa bắt trả 500 dạng ProblemDetails (UseExceptionHandler bên dưới).
+builder.Services.AddProblemDetails();
+
 builder.Services.AddHealthChecks()
     .AddCheck<DatabaseHealthCheck>("database");
 builder.Services.AddAuthorization(options =>
@@ -148,6 +151,8 @@ app.UseRouting();
 
 app.UseMiddleware<CorrelationIdMiddleware>();
 app.UseSerilogRequestLogging();
+// Đặt sau CorrelationId để log lỗi 500 mang CorrelationId và response vẫn có header.
+app.UseExceptionHandler();
 
 app.UseCors("Frontend");
 

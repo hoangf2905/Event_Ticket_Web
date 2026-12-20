@@ -192,6 +192,7 @@ public sealed class EventCategoryService : IEventCategoryService
     {
         name = category.Name,
         slug = category.Slug,
+        description = category.Description,
         isActive = category.IsActive
     };
 
