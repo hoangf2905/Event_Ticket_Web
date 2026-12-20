@@ -150,6 +150,47 @@ export interface OrderResponse {
   }[];
 }
 
+export interface OrderPaymentSummaryResponse {
+  id: string;
+  provider: string;
+  paymentReference: string;
+  amount: number;
+  currency: string;
+  status: string;
+  createdAt: string;
+  paidAt?: string | null;
+  failureReason?: string | null;
+}
+
+export interface OrderSummaryResponse {
+  id: string;
+  orderCode: string;
+  reservationId: string;
+  eventId: string;
+  eventTitle: string;
+  eventCoverImageUrl?: string | null;
+  eventStartsAt: string;
+  venueName: string;
+  city: string;
+  customerName: string;
+  customerEmail: string;
+  customerPhone: string;
+  status: string;
+  totalAmount: number;
+  currency: string;
+  createdAt: string;
+  expiresAt: string;
+  paidAt?: string | null;
+  items: {
+    id: string;
+    ticketTypeId: string;
+    ticketTypeName: string;
+    unitPriceSnapshot: number;
+    quantity: number;
+  }[];
+  latestPayment?: OrderPaymentSummaryResponse | null;
+}
+
 export interface CreatePaymentResponse {
   paymentId: string;
   orderId: string;

@@ -144,6 +144,124 @@ public sealed class OrderService : IOrderService
         return new(OrderError.None, Map(order, orderItems));
     }
 
+    public Task<List<OrderSummaryResponse>> GetMineAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default) =>
+        LoadSummariesAsync(
+            _dbContext.Orders.AsNoTracking().Where(x => x.UserId == userId),
+            cancellationToken);
+
+    public async Task<OrderSummaryResponse?> GetByIdAsync(
+        Guid userId,
+        Guid orderId,
+        CancellationToken cancellationToken = default)
+    {
+        var items = await LoadSummariesAsync(
+            _dbContext.Orders.AsNoTracking()
+                .Where(x => x.Id == orderId && x.UserId == userId),
+            cancellationToken);
+        return items.Count > 0 ? items[0] : null;
+    }
+
+    private async Task<List<OrderSummaryResponse>> LoadSummariesAsync(
+        IQueryable<Order> ordersQuery,
+        CancellationToken cancellationToken)
+    {
+        var rows = await (
+            from order in ordersQuery
+            join evt in _dbContext.Events.AsNoTracking()
+                on order.EventId equals evt.Id
+            orderby order.CreatedAt descending
+            select new
+            {
+                Order = order,
+                EventTitle = evt.Title,
+                EventCoverImageFileId = evt.CoverImageFileId,
+                EventStartsAt = evt.StartsAt,
+                VenueName = evt.VenueName,
+                City = evt.City
+            }
+        ).ToListAsync(cancellationToken);
+
+        if (rows.Count == 0)
+        {
+            return new();
+        }
+
+        var orderIds = rows.Select(x => x.Order.Id).ToList();
+
+        var itemsByOrder = (await _dbContext.OrderItems
+                .AsNoTracking()
+                .Where(x => orderIds.Contains(x.OrderId))
+                .ToListAsync(cancellationToken))
+            .GroupBy(x => x.OrderId)
+            .ToDictionary(
+                g => g.Key,
+                g => (IReadOnlyList<OrderItemResponse>)g
+                    .OrderBy(x => x.TicketTypeName)
+                    .Select(x => new OrderItemResponse(
+                        x.Id,
+                        x.TicketTypeId,
+                        x.TicketTypeName,
+                        x.UnitPrice,
+                        x.Quantity))
+                    .ToArray());
+
+        var latestPaymentByOrder = (await _dbContext.Payments
+                .AsNoTracking()
+                .Where(x => orderIds.Contains(x.OrderId))
+                .ToListAsync(cancellationToken))
+            .GroupBy(x => x.OrderId)
+            .ToDictionary(
+                g => g.Key,
+                g => g.OrderByDescending(p => p.CreatedAt)
+                    .ThenByDescending(p => p.PaidAt)
+                    .First());
+
+        return rows
+            .Select(row =>
+            {
+                itemsByOrder.TryGetValue(row.Order.Id, out var items);
+                latestPaymentByOrder.TryGetValue(row.Order.Id, out var payment);
+
+                return new OrderSummaryResponse(
+                    row.Order.Id,
+                    row.Order.OrderCode,
+                    row.Order.ReservationId,
+                    row.Order.EventId,
+                    row.EventTitle,
+                    row.EventCoverImageFileId is { } coverId
+                        ? $"/api/files/{coverId}"
+                        : null,
+                    row.EventStartsAt,
+                    row.VenueName,
+                    row.City,
+                    row.Order.CustomerName,
+                    row.Order.CustomerEmail,
+                    row.Order.CustomerPhone,
+                    row.Order.Status.ToString(),
+                    row.Order.TotalAmount,
+                    row.Order.Currency,
+                    row.Order.CreatedAt,
+                    row.Order.ExpiresAt,
+                    row.Order.PaidAt,
+                    items ?? Array.Empty<OrderItemResponse>(),
+                    payment is null
+                        ? null
+                        : new OrderPaymentSummaryResponse(
+                            payment.Id,
+                            payment.Provider,
+                            payment.PaymentReference,
+                            payment.Amount,
+                            payment.Currency,
+                            payment.Status.ToString(),
+                            payment.CreatedAt,
+                            payment.PaidAt,
+                            payment.FailureReason));
+            })
+            .ToList();
+    }
+
     private static OrderResponse Map(Order order, IEnumerable<OrderItem> items) =>
         new(
             order.Id,

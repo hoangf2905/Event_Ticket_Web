@@ -3,6 +3,7 @@ import type {
   CreatePaymentResponse,
   NotifyPaidResponse,
   OrderResponse,
+  OrderSummaryResponse,
   PaymentStatusResponse,
   ReservationResponse,
 } from "../types";
@@ -65,4 +66,14 @@ export function getPaymentStatus(
   return api<PaymentStatusResponse>(
     `/payments/status/${encodeURIComponent(orderOrBookingId)}`,
   );
+}
+
+/** Danh sách đơn hàng của tôi */
+export function getMyOrders(): Promise<OrderSummaryResponse[]> {
+  return api<OrderSummaryResponse[]>("/orders/mine");
+}
+
+/** Chi tiết đơn hàng của tôi theo id */
+export function getOrderById(orderId: string): Promise<OrderSummaryResponse> {
+  return api<OrderSummaryResponse>(`/orders/${encodeURIComponent(orderId)}`);
 }

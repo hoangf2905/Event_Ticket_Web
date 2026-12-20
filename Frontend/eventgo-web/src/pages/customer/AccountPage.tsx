@@ -27,6 +27,7 @@ import {
   MapPin,
   Clock,
   RefreshCw,
+  ShoppingBag,
 } from "lucide-react";
 import { useAuthStore } from "../../stores/useAuthStore";
 import { updateProfile, changePassword } from "../../services/authService";
@@ -780,6 +781,27 @@ export const AccountPage = () => {
                 </div>
                 <div className="flex items-center gap-1 text-xs font-medium text-emerald-400 mt-4">
                   <span>Xem vé ngay</span>
+                  <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
+                </div>
+              </Link>
+
+              <Link
+                to="/my-orders"
+                className="group p-4 rounded-xl bg-slate-950/40 border border-slate-800/80 hover:border-emerald-500/40 hover:bg-slate-800/40 transition-all flex flex-col justify-between"
+              >
+                <div>
+                  <div className="w-9 h-9 rounded-lg bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400 mb-3 group-hover:scale-105 transition-transform">
+                    <ShoppingBag className="w-4 h-4" />
+                  </div>
+                  <h4 className="font-semibold text-white text-sm group-hover:text-emerald-400 transition-colors">
+                    Đơn hàng của tôi
+                  </h4>
+                  <p className="text-xs text-slate-400 mt-1 leading-relaxed">
+                    Xem lịch sử đơn hàng, chi tiết thanh toán và tiếp tục trả các đơn chờ.
+                  </p>
+                </div>
+                <div className="flex items-center gap-1 text-xs font-medium text-emerald-400 mt-4">
+                  <span>Xem đơn hàng</span>
                   <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
                 </div>
               </Link>
