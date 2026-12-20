@@ -1,8 +1,8 @@
 services:
   paymentgate:
     build:
-      context: ../PaymentGate
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: EventGO.PaymentGate/Dockerfile
     container_name: eventgo-paymentgate
     ports:
       - "8001:8001"
