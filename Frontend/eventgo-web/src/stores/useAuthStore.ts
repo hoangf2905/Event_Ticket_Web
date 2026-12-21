@@ -5,6 +5,8 @@ import {
   setRefreshToken,
   setAuthListeners,
 } from "../services/api";
+import { getCurrentUser } from "../services/authService";
+import { syncRoleFromServer } from "../lib/roles";
 
 interface AuthState {
   user: User | null;
@@ -57,6 +59,7 @@ export const useAuthStore = create<AuthState>((set) => {
       localStorage.setItem(TOKEN_KEY, newAccessToken);
       localStorage.setItem(REFRESH_TOKEN_KEY, newRefreshToken);
       set({ token: newAccessToken, refreshToken: newRefreshToken });
+      void syncSavedRole();
     },
     onAuthFailure: () => {
       localStorage.removeItem(TOKEN_KEY);
@@ -130,3 +133,23 @@ export const useAuthStore = create<AuthState>((set) => {
     },
   };
 });
+
+/**
+ * Vai lưu ở trình duyệt có thể đã cũ (Admin vừa duyệt hoặc đổi vai, hay bản
+ * trước suy vai Ban tổ chức từ tư cách thành viên tổ chức). Đọc lại vai hệ thống
+ * từ server khi mở ứng dụng và sau mỗi lần làm mới token (UC22 bước 6).
+ */
+function syncSavedRole(): Promise<void> {
+  return syncRoleFromServer(
+    async () => (await getCurrentUser()).systemRoles,
+    (role) => {
+      if (useAuthStore.getState().user?.role !== role) {
+        useAuthStore.getState().updateUser({ role });
+      }
+    },
+  );
+}
+
+if (initialToken && initialUser) {
+  void syncSavedRole();
+}
