@@ -4,6 +4,7 @@ using System.Text;
 using EventGO.Application.Authentication;
 using EventGO.Application.Authentication.Dtos;
 using EventGO.Domain.Entities;
+using EventGO.Infrastructure.Email;
 using EventGO.Infrastructure.Identity;
 using EventGO.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Identity;
@@ -33,6 +34,7 @@ public sealed class PasswordResetService
     private readonly EventGoDbContext _db;
     private readonly UserManager<ApplicationUser> _userManager;
     private readonly IPasswordResetEmailSender _emailSender;
+    private readonly EmailOutbox _outbox;
     private readonly TimeProvider _time;
     private readonly PasswordResetOptions _options;
     private readonly ILogger<PasswordResetService> _logger;
@@ -41,6 +43,7 @@ public sealed class PasswordResetService
         EventGoDbContext db,
         UserManager<ApplicationUser> userManager,
         IPasswordResetEmailSender emailSender,
+        EmailOutbox outbox,
         TimeProvider time,
         IOptions<PasswordResetOptions> options,
         ILogger<PasswordResetService> logger)
@@ -48,6 +51,7 @@ public sealed class PasswordResetService
         _db = db;
         _userManager = userManager;
         _emailSender = emailSender;
+        _outbox = outbox;
         _time = time;
         _options = options.Value;
         _logger = logger;
@@ -196,7 +200,42 @@ public sealed class PasswordResetService
         await transaction.CommitAsync(cancellationToken);
 
         _logger.LogInformation("Password reset completed for user {UserId}.", user.Id);
+        await NotifyPasswordChangedAsync(user, now);
         return AuthOperationResult.Success();
+    }
+
+    /// <summary>
+    /// Báo chủ tài khoản mật khẩu vừa đổi (OWASP). Không chứa mật khẩu hay token
+    /// nên đi qua EmailOutbox để được thử lại. Lỗi ở đây không làm hỏng việc đặt lại.
+    /// </summary>
+    private async Task NotifyPasswordChangedAsync(ApplicationUser user, DateTimeOffset changedAt)
+    {
+        if (string.IsNullOrWhiteSpace(user.Email))
+        {
+            return;
+        }
+
+        var vietnamTime = changedAt.ToOffset(TimeSpan.FromHours(7)).ToString("HH:mm dd/MM/yyyy");
+        var body = string.Join(
+            Environment.NewLine,
+            $"Mật khẩu tài khoản EventGO của bạn đã được đặt lại lúc {vietnamTime} (giờ Việt Nam).",
+            "Mọi phiên đăng nhập cũ đã bị đăng xuất.",
+            string.Empty,
+            "Nếu không phải bạn thực hiện, hãy dùng chức năng \"Quên mật khẩu\" ngay để đặt lại mật khẩu",
+            "và liên hệ bộ phận hỗ trợ EventGO.");
+        try
+        {
+            await _outbox.EnqueueAsync(
+                new OutgoingEmail([user.Email], [], "Mật khẩu EventGO đã được thay đổi", body),
+                CancellationToken.None);
+        }
+        catch (Exception exception)
+        {
+            _logger.LogError(
+                exception,
+                "Could not queue the password changed notice for user {UserId}.",
+                user.Id);
+        }
     }
 
     private static AuthOperationResult InvalidToken() =>

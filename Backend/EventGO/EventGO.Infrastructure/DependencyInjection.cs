@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using EventGO.Application.Organizations;
@@ -203,7 +204,13 @@ public static class DependencyInjection
             SmtpPasswordResetEmailSender>();
         services.AddOptions<PasswordResetEmailOptions>()
             .Bind(configuration.GetSection(
-                PasswordResetEmailOptions.SectionName));
+                PasswordResetEmailOptions.SectionName))
+            .Validate<IHostEnvironment>(
+                (options, environment) => PasswordResetEmailOptions.IsAllowedResetUrl(
+                    options.ResetUrl,
+                    environment.IsDevelopment()),
+                "PasswordResetEmail:ResetUrl phải là URL HTTPS (http chỉ dùng khi Development).")
+            .ValidateOnStart();
         services.AddOptions<PasswordResetOptions>()
             .Bind(configuration.GetSection(PasswordResetOptions.SectionName));
         services.AddScoped<PasswordResetService>();

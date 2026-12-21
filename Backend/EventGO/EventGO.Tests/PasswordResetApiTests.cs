@@ -223,6 +223,73 @@ public sealed class PasswordResetApiTests : IAsyncLifetime
         Assert.False(queue.TryEnqueue("b@example.com"));
     }
 
+    [Fact]
+    public async Task Reset_link_contains_only_the_token()
+    {
+        var transport = new FakeEmailTransport();
+        var sender = new SmtpPasswordResetEmailSender(
+            Options.Create(new PasswordResetEmailOptions
+            {
+                ResetUrl = "https://eventgo.test/reset-password"
+            }),
+            Options.Create(new PasswordResetOptions()),
+            transport);
+        const string token = "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-_AbCdE";
+
+        await sender.SendAsync("user@example.com", token);
+
+        var email = Assert.Single(transport.Sent);
+        Assert.Equal(["user@example.com"], email.To);
+        Assert.Contains($"https://eventgo.test/reset-password?token={token}", email.Body);
+        Assert.DoesNotContain("email=", email.Body);
+        Assert.DoesNotContain("user%40example.com", email.Body);
+        Assert.Contains("15 phút", email.Body);
+    }
+
+    [Fact]
+    public async Task Successful_reset_queues_password_changed_notice()
+    {
+        var user = await _factory.CreateUserAsync(UniqueEmail("notice"), ValidPassword);
+        var token = await RequestTokenAsync(user.Email!);
+
+        Assert.Equal(HttpStatusCode.OK, (await ResetAsync(token, NewPassword)).StatusCode);
+
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<EventGoDbContext>();
+        var message = await db.EmailOutboxMessages.AsNoTracking()
+            .SingleAsync(x => x.Recipients == user.Email);
+        Assert.Equal("Mật khẩu EventGO đã được thay đổi", message.Subject);
+        Assert.DoesNotContain(NewPassword, message.Body);
+        Assert.DoesNotContain(token, message.Body);
+        Assert.Contains("Quên mật khẩu", message.Body);
+    }
+
+    [Fact]
+    public async Task Failed_reset_queues_no_notice()
+    {
+        var user = await _factory.CreateUserAsync(UniqueEmail("nonotice"), ValidPassword);
+        await RequestTokenAsync(user.Email!);
+
+        await AssertInvalidTokenAsync(await ResetAsync(new string('B', 43), NewPassword));
+
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<EventGoDbContext>();
+        Assert.False(await db.EmailOutboxMessages.AnyAsync(x => x.Recipients == user.Email));
+    }
+
+    [Theory]
+    [InlineData("", false, true)]
+    [InlineData("https://eventgo.vn/reset-password", false, true)]
+    [InlineData("http://eventgo.vn/reset-password", false, false)]
+    [InlineData("http://localhost:5173/reset-password", true, true)]
+    [InlineData("http://localhost:5173/reset-password", false, false)]
+    [InlineData("/reset-password", true, false)]
+    [InlineData("ftp://eventgo.vn/reset", true, false)]
+    public void Reset_url_must_be_https_outside_development(string url, bool isDevelopment, bool allowed)
+    {
+        Assert.Equal(allowed, PasswordResetEmailOptions.IsAllowedResetUrl(url, isDevelopment));
+    }
+
     private Task<HttpResponseMessage> ForgotAsync(string email) =>
         _client.PostAsJsonAsync("/api/auth/forgot-password", new { email });
 
