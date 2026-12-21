@@ -1,14 +1,19 @@
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
 using System.Text.Json;
 using System.Threading.RateLimiting;
 using EventGO.API.Authorization;
 using EventGO.API.Health;
 using EventGO.API.Logging;
 using EventGO.Application.Authentication;
+using EventGO.Application.Chat;
 using EventGO.Infrastructure;
+using EventGO.Infrastructure.Chat;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authorization.Policy;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Options;
 using Microsoft.OpenApi;
 using Serilog;
 using Serilog.Events;
@@ -79,6 +84,14 @@ builder.Services.AddSwaggerGen(options =>
 });
 
 builder.Services.AddInfrastructure(builder.Configuration);
+builder.Services.AddHttpClient<IChatService, GeminiChatService>((sp, client) =>
+{
+    var geminiOptions = sp.GetRequiredService<IOptions<GeminiOptions>>().Value;
+    var timeoutSeconds = geminiOptions.TimeoutSeconds > 0
+        ? geminiOptions.TimeoutSeconds
+        : 15;
+    client.Timeout = TimeSpan.FromSeconds(timeoutSeconds);
+});
 // Lỗi chưa bắt trả 500 dạng ProblemDetails (UseExceptionHandler bên dưới).
 builder.Services.AddProblemDetails();
 
@@ -117,6 +130,25 @@ builder.Services.AddRateLimiter(options =>
             factory: _ => new FixedWindowRateLimiterOptions
             {
                 PermitLimit = 10,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            });
+    });
+
+    options.AddPolicy("chat", context =>
+    {
+        var userId = context.User.FindFirstValue(JwtRegisteredClaimNames.Sub)
+            ?? context.User.FindFirstValue(ClaimTypes.NameIdentifier);
+        var partitionKey = !string.IsNullOrWhiteSpace(userId)
+            ? $"user:{userId}"
+            : $"ip:{context.Connection.RemoteIpAddress?.ToString() ?? "unknown"}";
+
+        return RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: partitionKey,
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 15,
                 Window = TimeSpan.FromMinutes(1),
                 QueueLimit = 0,
                 AutoReplenishment = true
