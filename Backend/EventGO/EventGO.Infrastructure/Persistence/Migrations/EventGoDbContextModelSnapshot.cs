@@ -467,16 +467,20 @@ namespace EventGO.Infrastructure.Persistence.Migrations
                     b.Property<bool>("IsActive")
                         .HasColumnType("bit");
 
-                    b.Property<Guid>("OrganizationMemberId")
+                    b.Property<string>("Note")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<Guid>("StaffUserId")
                         .HasColumnType("uniqueidentifier");
 
                     b.HasKey("Id");
 
                     b.HasIndex("AssignedByUserId");
 
-                    b.HasIndex("OrganizationMemberId");
+                    b.HasIndex("StaffUserId");
 
-                    b.HasIndex("EventId", "OrganizationMemberId")
+                    b.HasIndex("EventId", "StaffUserId")
                         .IsUnique();
 
                     b.ToTable("EventStaffAssignments", (string)null);
@@ -1502,9 +1506,9 @@ namespace EventGO.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
 
-                    b.HasOne("EventGO.Domain.Entities.OrganizationMember", null)
+                    b.HasOne("EventGO.Infrastructure.Identity.ApplicationUser", null)
                         .WithMany()
-                        .HasForeignKey("OrganizationMemberId")
+                        .HasForeignKey("StaffUserId")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
                 });

@@ -115,6 +115,9 @@ builder.Services.AddAuthorization(options =>
     options.AddPolicy(
         AuthorizationPolicies.CheckInStaff,
         policy => policy.RequireRole(SystemRoles.CheckInStaff));
+    options.AddPolicy(
+        AuthorizationPolicies.EventStaffManager,
+        policy => policy.RequireRole(SystemRoles.Organizer, SystemRoles.PlatformAdmin));
 });
 // NFR16: 403 do policy có body giải thích lý do.
 builder.Services.AddSingleton<IAuthorizationMiddlewareResultHandler, ForbiddenResponseHandler>();

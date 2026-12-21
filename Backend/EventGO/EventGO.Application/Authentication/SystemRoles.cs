@@ -29,4 +29,7 @@ public static class AuthorizationPolicies
     public const string Organizer = "Organizer";
 
     public const string CheckInStaff = "CheckInStaff";
+
+    // UC20, FR42: Ban tổ chức phân công nhân viên; Admin cũng thực hiện được.
+    public const string EventStaffManager = "EventStaffManager";
 }

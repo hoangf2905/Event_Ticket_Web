@@ -212,6 +212,7 @@ public static class DependencyInjection
         services.AddScoped<IOrganizerApplicationService, OrganizerApplicationService>();
         services.AddScoped<IOrganizerApplicationNotifier, SmtpOrganizerApplicationNotifier>();
         services.AddScoped<IEventStaffService, EventStaffService>();
+        services.AddScoped<IEventStaffNotifier, SmtpEventStaffNotifier>();
         services.AddScoped<IEventService, EventService>();
         services.AddScoped<IEventQueryService, EventQueryService>();
         services.AddScoped<ISavedEventService, SavedEventService>();

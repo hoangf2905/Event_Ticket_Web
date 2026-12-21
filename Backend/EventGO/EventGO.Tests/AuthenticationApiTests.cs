@@ -5,6 +5,7 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using EventGO.Application.Authentication;
+using EventGO.Application.Events;
 using EventGO.Domain.Entities;
 using EventGO.Domain.Enums;
 using EventGO.Infrastructure.Email;
@@ -497,6 +498,8 @@ internal sealed class AuthApiFactory(string? sqlServerConnection = null) : WebAp
 
     public FakeEmailTransport EmailTransport { get; } = new();
 
+    public CapturingEventStaffNotifier EventStaffNotifier { get; } = new();
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
@@ -544,6 +547,9 @@ internal sealed class AuthApiFactory(string? sqlServerConnection = null) : WebAp
 
             services.RemoveAll<IEmailTransport>();
             services.AddSingleton<IEmailTransport>(EmailTransport);
+
+            services.RemoveAll<IEventStaffNotifier>();
+            services.AddSingleton<IEventStaffNotifier>(EventStaffNotifier);
         });
     }
 

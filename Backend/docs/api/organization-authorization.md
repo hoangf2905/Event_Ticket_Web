@@ -42,8 +42,9 @@ approved).
 Only Organizer accounts can be an organization's `Owner` or `Manager`.
 Adding a member as Owner/Manager, changing a member's role to Manager, or
 transferring ownership to an account without the `Organizer` role returns
-`400 { "message" }`. `Staff` can be any active account; event check-in is
-unchanged.
+`400 { "message" }`. `Staff` can be any active account. Organization
+membership does not grant check-in: scanning is done by `CheckInStaff`
+accounts assigned per event (see below).
 
 Migration `UpgradeExistingOrganizers` promoted every customer who was an
 active `Owner`/`Manager` before this rule to `Organizer`, with one
@@ -59,7 +60,10 @@ Defined once in `OrganizationPermissions`.
 | Update organization, list members | ✔ | ✔ | |
 | Add member, change role, activate/deactivate, transfer ownership | ✔ | | |
 | Assign / revoke event check-in staff | ✔ | ✔ | |
-| Validate / check in tickets | needs assignment | needs assignment | needs assignment |
+| Validate / check in tickets | | | |
+
+Ticket scanning belongs to `CheckInStaff` accounts only (FR42), not to any
+organization role. A `PlatformAdmin` can also assign or revoke staff.
 
 Exactly one active `Owner` per organization is enforced by the filtered unique
 index `IX_OrganizationMembers_SingleActiveOwner`
@@ -82,9 +86,9 @@ ownership transfer.
 { "isActive": false }
 ```
 
-Deactivating a member also revokes all of their event check-in assignments.
-Reactivating does not restore old assignments. The Owner cannot be
-deactivated (`409`).
+Deactivating a member does not touch event check-in assignments: those belong
+to `CheckInStaff` accounts, not to members. The Owner cannot be deactivated
+(`409`).
 
 ### `POST /api/organizations/{organizationId}/transfer-ownership`
 
@@ -96,26 +100,58 @@ The target must be another active member whose account is active. In one
 transaction the current Owner becomes `Manager` and the target becomes
 `Owner`. A concurrent transfer that loses the race returns `409`.
 
-## Event check-in staff (Owner or Manager)
+## Event check-in staff (UC20, FR42)
 
-Base route: `/api/events/{eventId}/staff`
+Base route: `/api/events/{eventId}/staff`. Allowed: the organization's
+`Owner`/`Manager` (account role `Organizer`) or a `PlatformAdmin`.
 
 | Method | Path | Body |
 |---|---|---|
 | `GET` | `/` | |
-| `POST` | `/` | `{ "organizationMemberId": "<member id>" }` |
+| `POST` | `/` | `{ "staffEmail": "nv@example.com", "note": "Ca tối, cổng A" }` |
 | `DELETE` | `/{assignmentId}` | |
 
-The member must be active and belong to the organization that owns the event.
-Concurrent duplicate assignments return the existing row instead of `500`.
-Revoking sets `IsActive = false` (rows are kept because `CheckIns` reference
-them); assigning the same member again reactivates the row.
+Staff accounts are created by a `PlatformAdmin`
+(`POST /api/platform-admin/users`, role `CheckInStaff`); organizers assign them
+by email. `note` is optional, at most 100 characters (shift or gate).
+
+| Case | Response | Code |
+|---|---|---|
+| Event missing, or caller is not a member | `404` | `EVENT_NOT_FOUND` |
+| Member without `Owner`/`Manager` | `403` | `FORBIDDEN` |
+| No active `CheckInStaff` account with that email | `404` | `STAFF_NOT_FOUND` |
+| Staff already actively assigned (including concurrent requests) | `409` | `STAFF_ALREADY_ASSIGNED` |
+| Event never approved (`PublishedAt` empty), `Cancelled`, `Completed` or already ended | `409` | `EVENT_NOT_ASSIGNABLE` |
+| Revoke on a `Cancelled`/`Completed`/ended event | `409` | `EVENT_NOT_ASSIGNABLE` |
+| Unknown assignment | `404` | `ASSIGNMENT_NOT_FOUND` |
+
+An approved event stays assignable while `Paused`, `Hidden` or re-submitted
+for approval after an edit. Revoking sets `IsActive = false` (rows are kept
+because `CheckIns` reference them); assigning the same account again
+reactivates the row with the new note. A successful assignment emails the
+staff member the event name, time, venue and note through the email outbox.
+
+### `GET /api/check-in/my-events` (`CheckInStaff` only)
+
+Events the caller is actively assigned to, from an active organization, that
+were approved, are not cancelled/completed and have not ended, ordered by start
+time:
+
+```json
+[{ "eventId": "…", "title": "…", "startsAt": "…", "endsAt": "…",
+   "venueName": "…", "address": "…", "status": 4, "note": "Cổng A" }]
+```
+
+Migration `StaffAssignmentByUser` moved existing assignments from
+`OrganizationMemberId` to the member's account (`StaffUserId`) without losing
+rows; its `Down` refuses (error 50001) when an assignment belongs to an account
+that is not a member of the event's organization.
 
 ## Check-in
 
-Base route: `/api/events/{eventId}/check-in`. The caller must hold an active
-assignment for **this** event. That applies to Owners and Managers too; they
-assign themselves first.
+Base route: `/api/events/{eventId}/check-in`. The caller must be an active
+`CheckInStaff` account holding an active assignment for **this** event, and
+the event's organization must be active. Organizer accounts cannot scan.
 
 | Method | Path | Body |
 |---|---|---|
@@ -124,7 +160,7 @@ assign themselves first.
 
 | Case | Response | Code |
 |---|---|---|
-| No active assignment for the event | `403` | `CHECK_IN_NOT_ASSIGNED` |
+| Not a `CheckInStaff` account, or no active assignment for the event | `403` | `CHECK_IN_NOT_ASSIGNED` |
 | QR unknown or belongs to another event | `404` | `TICKET_NOT_FOUND` |
 | Ticket already checked in (including concurrent scans) | `409` | `TICKET_ALREADY_CHECKED_IN` |
 | Ticket cancelled, order not `Paid` (refunded/cancelled), or event `Cancelled` | `422` | `TICKET_NOT_VALID` |

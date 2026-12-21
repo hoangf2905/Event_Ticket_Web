@@ -15,10 +15,15 @@ public class EventStaffAssignmentConfiguration
 
         builder.HasKey(x => x.Id);
 
+        builder.Property(x => x.Note)
+            .HasMaxLength(100);
+
+        // Một nhân viên chỉ có một bản ghi phân công cho mỗi sự kiện;
+        // gỡ rồi gán lại thì kích hoạt lại bản ghi cũ.
         builder.HasIndex(x => new
         {
             x.EventId,
-            x.OrganizationMemberId
+            x.StaffUserId
         }).IsUnique();
 
         builder.HasOne<Event>()
@@ -26,9 +31,9 @@ public class EventStaffAssignmentConfiguration
             .HasForeignKey(x => x.EventId)
             .OnDelete(DeleteBehavior.NoAction);
 
-        builder.HasOne<OrganizationMember>()
+        builder.HasOne<ApplicationUser>()
             .WithMany()
-            .HasForeignKey(x => x.OrganizationMemberId)
+            .HasForeignKey(x => x.StaffUserId)
             .OnDelete(DeleteBehavior.NoAction);
 
         builder.HasOne<ApplicationUser>()
