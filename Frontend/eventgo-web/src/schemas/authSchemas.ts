@@ -110,12 +110,11 @@ export type ForgotPasswordFormValues = z.infer<typeof forgotPasswordSchema>;
 
 export const resetPasswordSchema = z
   .object({
-    email: emailSchema,
     token: z
       .string()
       .trim()
       .min(1, "Thiếu mã đặt lại mật khẩu.")
-      .max(4096, "Mã đặt lại mật khẩu không hợp lệ."),
+      .max(128, "Mã đặt lại mật khẩu không hợp lệ."),
     newPassword: strongPasswordSchema,
     confirmPassword: z.string().min(1, "Vui lòng xác nhận mật khẩu mới."),
   })
