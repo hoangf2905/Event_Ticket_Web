@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text.Json;
@@ -120,6 +121,24 @@ builder.Services.AddRateLimiter(options =>
     options.RejectionStatusCode =
         StatusCodes.Status429TooManyRequests;
 
+    options.OnRejected = async (context, cancellationToken) =>
+    {
+        context.HttpContext.Response.StatusCode =
+            StatusCodes.Status429TooManyRequests;
+
+        var retryAfterSeconds = context.Lease.TryGetMetadata(
+            MetadataName.RetryAfter,
+            out var retryAfter)
+            ? Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds))
+            : 60;
+        context.HttpContext.Response.Headers.RetryAfter =
+            retryAfterSeconds.ToString(CultureInfo.InvariantCulture);
+
+        await context.HttpContext.Response.WriteAsJsonAsync(
+            new { message = "Bạn gửi yêu cầu quá nhanh. Vui lòng thử lại sau ít phút." },
+            cancellationToken);
+    };
+
     options.AddPolicy("auth", context =>
     {
         var clientIp = context.Connection.RemoteIpAddress?
@@ -156,16 +175,25 @@ builder.Services.AddRateLimiter(options =>
     });
 });
 
+var allowedOrigins = ReadAllowedOrigins(builder.Configuration);
+
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("Frontend", policy =>
     {
+        if (allowedOrigins.Length > 0)
+        {
+            policy.WithOrigins(allowedOrigins);
+        }
+        else if (builder.Environment.IsDevelopment())
+        {
+            policy.SetIsOriginAllowed(origin =>
+                Uri.TryCreate(origin, UriKind.Absolute, out var uri)
+                && (uri.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase)
+                    || uri.Host.Equals("127.0.0.1", StringComparison.Ordinal)));
+        }
+
         policy
-            .SetIsOriginAllowed(origin =>
-            {
-                var uri = new Uri(origin);
-                return uri.Host == "localhost" || uri.Host == "127.0.0.1";
-            })
             .AllowAnyHeader()
             .AllowAnyMethod()
             // Tổng số kết quả của GET /api/events (body vẫn là mảng thuần).
@@ -231,6 +259,23 @@ static Task WriteHealthResponseAsync(HttpContext context, HealthReport report)
     };
 
     return context.Response.WriteAsJsonAsync(payload, context.RequestAborted);
+}
+
+static string[] ReadAllowedOrigins(IConfiguration configuration)
+{
+    var sectionValues = configuration.GetSection("Cors:AllowedOrigins").Get<string[]>();
+    var rawValues = sectionValues is { Length: > 0 }
+        ? sectionValues
+        : [configuration["Cors:AllowedOrigins"] ?? string.Empty];
+
+    return rawValues
+        .SelectMany(value => value.Split(
+            ',',
+            StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        .Select(origin => origin.TrimEnd('/'))
+        .Where(origin => !string.IsNullOrWhiteSpace(origin))
+        .Distinct(StringComparer.OrdinalIgnoreCase)
+        .ToArray();
 }
 
 public partial class Program;

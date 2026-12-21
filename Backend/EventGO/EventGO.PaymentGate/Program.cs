@@ -38,16 +38,27 @@ builder.Services.AddHttpClient("MainBackend", client =>
     client.Timeout = TimeSpan.FromSeconds(10);
 });
 
+var allowedOrigins = ReadAllowedOrigins(builder.Configuration);
+
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("PaymentGateCors", policy =>
     {
-        policy.WithOrigins(
+        if (allowedOrigins.Length > 0)
+        {
+            policy.WithOrigins(allowedOrigins);
+        }
+        else if (builder.Environment.IsDevelopment())
+        {
+            policy.WithOrigins(
                 "http://localhost:5248",
                 "http://127.0.0.1:5248",
                 "https://localhost:7166",
                 "http://localhost:5173",
-                "http://127.0.0.1:5173")
+                "http://127.0.0.1:5173");
+        }
+
+        policy
             .AllowAnyMethod()
             .AllowAnyHeader();
     });
@@ -188,6 +199,23 @@ static bool VerifySignature(string data, string receivedSignature, string secret
 
     return expectedBytes.Length == actualBytes.Length
         && CryptographicOperations.FixedTimeEquals(expectedBytes, actualBytes);
+}
+
+static string[] ReadAllowedOrigins(IConfiguration configuration)
+{
+    var sectionValues = configuration.GetSection("Cors:AllowedOrigins").Get<string[]>();
+    var rawValues = sectionValues is { Length: > 0 }
+        ? sectionValues
+        : [configuration["CORS_ALLOWED_ORIGINS"] ?? configuration["Cors:AllowedOrigins"] ?? string.Empty];
+
+    return rawValues
+        .SelectMany(value => value.Split(
+            ',',
+            StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        .Select(origin => origin.TrimEnd('/'))
+        .Where(origin => !string.IsNullOrWhiteSpace(origin))
+        .Distinct(StringComparer.OrdinalIgnoreCase)
+        .ToArray();
 }
 
 internal sealed record TransactionRecord(string BookingId, long Amount, long CreatedAt);
