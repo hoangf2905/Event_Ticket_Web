@@ -4,6 +4,9 @@ public sealed record AuthOperationResult(
     bool Succeeded,
     IReadOnlyList<string> Errors)
 {
+    /// <summary>Mã lỗi máy đọc được (vd. RESET_TOKEN_INVALID); null nếu không có.</summary>
+    public string? ErrorCode { get; init; }
+
     public static AuthOperationResult Success() =>
         new(true, Array.Empty<string>());
 

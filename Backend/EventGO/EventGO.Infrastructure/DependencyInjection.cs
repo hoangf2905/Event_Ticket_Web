@@ -204,6 +204,13 @@ public static class DependencyInjection
         services.AddOptions<PasswordResetEmailOptions>()
             .Bind(configuration.GetSection(
                 PasswordResetEmailOptions.SectionName));
+        services.AddOptions<PasswordResetOptions>()
+            .Bind(configuration.GetSection(PasswordResetOptions.SectionName));
+        services.AddScoped<PasswordResetService>();
+        services.AddSingleton<ChannelPasswordResetRequestQueue>();
+        services.AddSingleton<IPasswordResetRequestQueue>(provider =>
+            provider.GetRequiredService<ChannelPasswordResetRequestQueue>());
+        services.AddHostedService<PasswordResetRequestWorker>();
         services.AddHttpContextAccessor();
         services.AddScoped<IAdminAuditLogger, AdminAuditLogger>();
         services.AddScoped<IAdminAuditLogQueryService, AdminAuditLogQueryService>();

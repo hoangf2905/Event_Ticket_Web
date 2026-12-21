@@ -4,13 +4,9 @@ namespace EventGO.Application.Authentication.Dtos;
 
 public sealed class ResetPasswordRequest
 {
-    [Required(ErrorMessage = "Vui lòng nhập email.")]
-    [EmailAddress(ErrorMessage = "Email không hợp lệ.")]
-    [StringLength(256)]
-    public string Email { get; set; } = string.Empty;
-
+    // Token trong liên kết email tự xác định tài khoản; không cần email.
     [Required(ErrorMessage = "Vui lòng cung cấp mã đặt lại mật khẩu.")]
-    [StringLength(4096)]
+    [StringLength(128)]
     public string Token { get; set; } = string.Empty;
 
     [Required(ErrorMessage = "Vui lòng nhập mật khẩu mới.")]

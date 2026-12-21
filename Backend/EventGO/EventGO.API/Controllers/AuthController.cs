@@ -133,6 +133,15 @@ public class AuthController : ControllerBase
             request,
             cancellationToken);
 
+        if (!result.Succeeded && result.ErrorCode is { } code)
+        {
+            return BadRequest(new
+            {
+                error = new { code },
+                message = result.Errors.FirstOrDefault()
+            });
+        }
+
         if (!result.Succeeded)
         {
             return BadRequest(new
