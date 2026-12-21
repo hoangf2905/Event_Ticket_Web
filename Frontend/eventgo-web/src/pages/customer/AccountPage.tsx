@@ -30,6 +30,7 @@ import {
   ShoppingBag,
 } from "lucide-react";
 import { useAuthStore } from "../../stores/useAuthStore";
+import { OrganizerApplicationSection } from "../../components/account/OrganizerApplicationSection";
 import { updateProfile, changePassword } from "../../services/authService";
 import { getSavedEvents, unsaveEvent } from "../../services/eventService";
 import { resolveMediaUrl } from "../../services/api";
@@ -875,6 +876,9 @@ export const AccountPage = () => {
               )}
             </div>
           </section>
+
+          {/* FR10: Khách hàng đăng ký làm Ban tổ chức (UC04 luồng 3B). */}
+          {user.role === "Customer" && <OrganizerApplicationSection />}
             </>
           )}
         </div>

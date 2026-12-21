@@ -324,3 +324,31 @@ export interface TicketItem {
   status: "Valid" | "Used" | "Cancelled";
   holderName: string;
 }
+
+// ---------- Đăng ký Ban tổ chức (FR10, FR66) ----------
+
+export type OrganizerApplicationStatus = "Pending" | "Approved" | "Rejected";
+
+/** Yêu cầu làm Ban tổ chức (GET /api/organizer-applications/mine, /api/admin/organizer-applications) */
+export interface OrganizerApplicationResponse {
+  id: string;
+  userId: string;
+  applicantName: string;
+  applicantEmail: string;
+  organizationName: string;
+  contactEmail: string;
+  contactPhone: string;
+  description: string;
+  status: OrganizerApplicationStatus;
+  /** Lý do từ chối, hoặc ghi chú khi duyệt */
+  reviewNote: string | null;
+  createdAt: string;
+  reviewedAt: string | null;
+}
+
+export interface SubmitOrganizerApplicationPayload {
+  organizationName: string;
+  contactEmail: string;
+  contactPhone: string;
+  description: string;
+}

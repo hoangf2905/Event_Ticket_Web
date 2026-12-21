@@ -21,6 +21,7 @@ import { CheckInScannerPage } from "../pages/organizer/CheckInScannerPage";
 // Admin Pages
 import { AdminDashboardPage } from "../pages/admin/DashboardPage";
 import { EventApprovalPage } from "../pages/admin/EventApprovalPage";
+import { OrganizerApplicationPage } from "../pages/admin/OrganizerApplicationPage";
 import { CategoryManagementPage } from "../pages/admin/CategoryManagementPage";
 import { UserManagementPage } from "../pages/admin/UserManagementPage";
 import { TransactionPage } from "../pages/admin/TransactionPage";
@@ -75,6 +76,7 @@ export const AppRoutes = () => {
         <Route path="/admin" element={<AdminLayout />}>
           <Route index element={<AdminDashboardPage />} />
           <Route path="events" element={<EventApprovalPage />} />
+          <Route path="organizer-applications" element={<OrganizerApplicationPage />} />
           <Route path="categories" element={<CategoryManagementPage />} />
           <Route path="users" element={<UserManagementPage />} />
           <Route path="transactions" element={<TransactionPage />} />
