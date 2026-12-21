@@ -2,6 +2,7 @@ using EventGO.Application.Payments;
 using EventGO.Domain.Entities;
 using EventGO.Domain.Enums;
 using EventGO.Infrastructure.Persistence;
+using EventGO.Infrastructure.Tickets;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
@@ -20,6 +21,8 @@ public sealed class PaymentService : IPaymentService
     private readonly EventGoDbContext _dbContext;
     private readonly IPaymentGatewayClient _gatewayClient;
     private readonly IPaymentCompletionService _completionService;
+    private readonly ITicketEmailSender _ticketEmailSender;
+    private readonly TicketQrTokens _qrTokens;
     private readonly IMemoryCache _memoryCache;
     private readonly TimeProvider _timeProvider;
     private readonly PaymentGateOptions _options;
@@ -29,6 +32,8 @@ public sealed class PaymentService : IPaymentService
         EventGoDbContext dbContext,
         IPaymentGatewayClient gatewayClient,
         IPaymentCompletionService completionService,
+        ITicketEmailSender ticketEmailSender,
+        TicketQrTokens qrTokens,
         IMemoryCache memoryCache,
         TimeProvider timeProvider,
         IOptions<PaymentGateOptions> options,
@@ -37,6 +42,8 @@ public sealed class PaymentService : IPaymentService
         _dbContext = dbContext;
         _gatewayClient = gatewayClient;
         _completionService = completionService;
+        _ticketEmailSender = ticketEmailSender;
+        _qrTokens = qrTokens;
         _memoryCache = memoryCache;
         _timeProvider = timeProvider;
         _options = options.Value;
@@ -153,6 +160,11 @@ public sealed class PaymentService : IPaymentService
                 return new(
                     PaymentOperationError.Conflict,
                     Message: "Không thể phát hành vé miễn phí. Vui lòng thử lại.");
+            }
+
+            if (!completion.AlreadyCompleted)
+            {
+                await TrySendOrderConfirmationEmailAsync(order.Id, cancellationToken);
             }
 
             return new(
@@ -504,6 +516,11 @@ public sealed class PaymentService : IPaymentService
 
             if (completion.Error == PaymentCompletionError.None)
             {
+                if (!completion.AlreadyCompleted)
+                {
+                    await TrySendOrderConfirmationEmailAsync(row.Order.Id, cancellationToken);
+                }
+
                 _logger.LogInformation(
                     "Webhook hoàn tất thanh toán và phát hành vé cho Order={OrderCode}",
                     row.Order.OrderCode);
@@ -578,6 +595,79 @@ public sealed class PaymentService : IPaymentService
         var acctEncoded = Uri.EscapeDataString(accountName);
         return $"{_options.VietQrBaseUrl.TrimEnd('/')}/{bankId}-{accountNumber}-qr_only.png"
             + $"?amount={amount}&addInfo={addInfo}&accountName={acctEncoded}";
+    }
+
+    private async Task TrySendOrderConfirmationEmailAsync(
+        Guid orderId,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var header = await (
+                from order in _dbContext.Orders.AsNoTracking()
+                join evt in _dbContext.Events.AsNoTracking() on order.EventId equals evt.Id
+                where order.Id == orderId
+                select new
+                {
+                    order.Id,
+                    order.OrderCode,
+                    order.CustomerEmail,
+                    order.CustomerName,
+                    order.TotalAmount,
+                    order.Currency,
+                    EventTitle = evt.Title,
+                    EventStartsAt = evt.StartsAt,
+                    evt.VenueName,
+                    evt.City
+                }
+            ).SingleOrDefaultAsync(cancellationToken);
+
+            if (header is null)
+            {
+                return;
+            }
+
+            var tickets = await (
+                from orderItem in _dbContext.OrderItems.AsNoTracking()
+                join ticket in _dbContext.Tickets.AsNoTracking() on orderItem.Id equals ticket.OrderItemId
+                where orderItem.OrderId == orderId
+                orderby orderItem.TicketTypeName, ticket.TicketCode
+                select new
+                {
+                    ticket.Id,
+                    ticket.TicketCode,
+                    orderItem.TicketTypeName
+                }
+            ).ToListAsync(cancellationToken);
+
+            var emailItems = tickets
+                .Select(t => new OrderTicketEmailItem(
+                    t.TicketCode,
+                    t.TicketTypeName,
+                    _qrTokens.CreateToken(t.Id)))
+                .ToList();
+
+            await _ticketEmailSender.SendOrderConfirmationAsync(
+                new OrderTicketEmailNotification(
+                    header.OrderCode,
+                    header.CustomerEmail,
+                    header.CustomerName,
+                    header.EventTitle,
+                    header.EventStartsAt,
+                    header.VenueName,
+                    header.City,
+                    header.TotalAmount,
+                    header.Currency,
+                    emailItems),
+                cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(
+                ex,
+                "Không thể gửi email xác nhận đặt vé cho OrderId={OrderId}.",
+                orderId);
+        }
     }
 
     private static string CacheKey(string buildId) => $"paymentgate:build:{buildId}";
