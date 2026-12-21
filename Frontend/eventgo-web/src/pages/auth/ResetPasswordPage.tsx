@@ -1,11 +1,10 @@
-import { useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
 import {
   Lock,
-  Mail,
   Eye,
   EyeOff,
   ArrowRight,
@@ -19,14 +18,38 @@ import {
   getPasswordChecks,
   type ResetPasswordFormValues,
 } from "../../schemas/authSchemas";
+import { isResetTokenInvalid, readResetToken } from "../../lib/passwordReset";
+
+/**
+ * OWASP: trang đặt lại không gửi Referer (token nằm trong URL) và token được
+ * xóa khỏi thanh địa chỉ/lịch sử ngay khi đọc xong, chỉ giữ trong bộ nhớ.
+ */
+function useHideResetToken() {
+  useEffect(() => {
+    const meta = document.createElement("meta");
+    meta.name = "referrer";
+    meta.content = "no-referrer";
+    document.head.appendChild(meta);
+    if (window.location.search) {
+      window.history.replaceState(
+        window.history.state,
+        "",
+        window.location.pathname,
+      );
+    }
+    return () => meta.remove();
+  }, []);
+}
 
 export const ResetPasswordPage = () => {
-  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
 
-  const emailFromQuery = (searchParams.get("email") ?? "").trim();
-  const tokenFromQuery = searchParams.get("token") ?? "";
-  const hasValidParams = Boolean(emailFromQuery && tokenFromQuery);
+  // Đọc một lần trước khi query bị xóa khỏi URL.
+  const [tokenFromLink] = useState(() => readResetToken(window.location.search));
+  useHideResetToken();
+
+  const [linkExpired, setLinkExpired] = useState(false);
+  const hasValidParams = Boolean(tokenFromLink) && !linkExpired;
 
   const [error, setError] = useState<string | null>(null);
   const [showNewPassword, setShowNewPassword] = useState(false);
@@ -41,8 +64,7 @@ export const ResetPasswordPage = () => {
     resolver: zodResolver(resetPasswordSchema),
     mode: "onTouched",
     defaultValues: {
-      email: emailFromQuery,
-      token: tokenFromQuery,
+      token: tokenFromLink ?? "",
       newPassword: "",
       confirmPassword: "",
     },
@@ -59,7 +81,6 @@ export const ResetPasswordPage = () => {
     setError(null);
     try {
       const res = await resetPassword({
-        email: values.email,
         token: values.token,
         newPassword: values.newPassword,
         confirmPassword: values.confirmPassword,
@@ -67,11 +88,13 @@ export const ResetPasswordPage = () => {
       toast.success(
         res?.message || "Đặt lại mật khẩu thành công. Vui lòng đăng nhập lại.",
       );
-      navigate("/login", {
-        replace: true,
-        state: { email: values.email },
-      });
+      // OWASP: không tự đăng nhập, người dùng đăng nhập lại như bình thường.
+      navigate("/login", { replace: true });
     } catch (err: unknown) {
+      if (isResetTokenInvalid(err)) {
+        setLinkExpired(true);
+        return;
+      }
       setError(
         (err as { message?: string })?.message ??
           "Không thể đặt lại mật khẩu. Liên kết có thể đã hết hạn hoặc không hợp lệ.",
@@ -102,8 +125,10 @@ export const ResetPasswordPage = () => {
             >
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
               <span className="leading-relaxed">
-                Liên kết đặt lại mật khẩu không hợp lệ hoặc thiếu thông tin xác thực
-                (`email` / `token`). Vui lòng yêu cầu gửi lại email đặt lại mật khẩu.
+                {linkExpired
+                  ? "Liên kết đặt lại mật khẩu đã hết hạn hoặc đã được sử dụng."
+                  : "Liên kết đặt lại mật khẩu không hợp lệ hoặc thiếu mã xác thực."}{" "}
+                Vui lòng yêu cầu gửi lại email đặt lại mật khẩu.
               </span>
             </div>
             <Link
@@ -131,18 +156,7 @@ export const ResetPasswordPage = () => {
               noValidate
               className="space-y-4"
             >
-              <input type="hidden" {...register("email")} />
               <input type="hidden" {...register("token")} />
-
-              <div className="p-3 rounded-xl bg-slate-900/80 border border-slate-800 flex items-center gap-2.5 text-xs">
-                <Mail className="w-4 h-4 text-emerald-400 shrink-0" />
-                <div className="min-w-0">
-                  <p className="text-[11px] text-slate-400">Tài khoản</p>
-                  <p className="font-semibold text-white truncate">
-                    {emailFromQuery}
-                  </p>
-                </div>
-              </div>
 
               <div>
                 <label

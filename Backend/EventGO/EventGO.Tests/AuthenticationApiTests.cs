@@ -8,6 +8,7 @@ using EventGO.Application.Authentication;
 using EventGO.Application.Events;
 using EventGO.Domain.Entities;
 using EventGO.Domain.Enums;
+using EventGO.Infrastructure.Authentication;
 using EventGO.Infrastructure.Email;
 using EventGO.Infrastructure.Identity;
 using EventGO.Infrastructure.Persistence;
@@ -157,7 +158,6 @@ public sealed class AuthenticationApiTests : IAsyncLifetime
             "/api/auth/reset-password",
             new
             {
-                email,
                 token = "invalid-token",
                 newPassword = "New!Valid123",
                 confirmPassword = "New!Valid123"
@@ -168,7 +168,6 @@ public sealed class AuthenticationApiTests : IAsyncLifetime
             "/api/auth/reset-password",
             new
             {
-                email,
                 token,
                 newPassword = "weakpass",
                 confirmPassword = "weakpass"
@@ -179,7 +178,6 @@ public sealed class AuthenticationApiTests : IAsyncLifetime
             "/api/auth/reset-password",
             new
             {
-                email,
                 token,
                 newPassword = "New!Valid123",
                 confirmPassword = "New!Valid123"
@@ -190,7 +188,6 @@ public sealed class AuthenticationApiTests : IAsyncLifetime
             "/api/auth/reset-password",
             new
             {
-                email,
                 token,
                 newPassword = "Other!Valid123",
                 confirmPassword = "Other!Valid123"
@@ -542,6 +539,11 @@ internal sealed class AuthApiFactory(string? sqlServerConnection = null) : WebAp
             services.RemoveAll<IPasswordResetEmailSender>();
             services.AddSingleton<IPasswordResetEmailSender>(EmailSender);
 
+            // Xử lý yêu cầu quên mật khẩu ngay trong request để test đọc được
+            // token; bản thật đẩy vào hàng đợi và tác vụ nền xử lý.
+            services.RemoveAll<IPasswordResetRequestQueue>();
+            services.AddSingleton<IPasswordResetRequestQueue, InlinePasswordResetRequestQueue>();
+
             services.RemoveAll<IOrganizerApplicationNotifier>();
             services.AddSingleton<IOrganizerApplicationNotifier>(OrganizerApplicationNotifier);
 
@@ -735,4 +737,20 @@ internal sealed class CapturingPasswordResetEmailSender
 
     public bool TryGetToken(string email, out string token) =>
         _tokens.TryGetValue(email, out token!);
+
+    public void Clear() => _tokens.Clear();
+}
+
+internal sealed class InlinePasswordResetRequestQueue(IServiceScopeFactory scopes)
+    : IPasswordResetRequestQueue
+{
+    public bool TryEnqueue(string email)
+    {
+        using var scope = scopes.CreateScope();
+        scope.ServiceProvider.GetRequiredService<PasswordResetService>()
+            .ProcessRequestAsync(email, CancellationToken.None)
+            .GetAwaiter()
+            .GetResult();
+        return true;
+    }
 }

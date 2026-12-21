@@ -179,7 +179,6 @@ public sealed class StaffAccountApiTests : IAsyncLifetime
             "/api/auth/reset-password",
             new
             {
-                email,
                 token = resetToken,
                 newPassword = NewPassword,
                 confirmPassword = NewPassword
@@ -409,7 +408,7 @@ public sealed class StaffAccountApiTests : IAsyncLifetime
         Assert.True(_factory.EmailSender.TryGetToken(email, out var resetToken));
         var reset = await _client.PostAsJsonAsync(
             "/api/auth/reset-password",
-            new { email, token = resetToken, newPassword = NewPassword, confirmPassword = NewPassword });
+            new { token = resetToken, newPassword = NewPassword, confirmPassword = NewPassword });
         Assert.Equal(HttpStatusCode.OK, reset.StatusCode);
         var login = await _client.PostAsJsonAsync(
             "/api/auth/login",

@@ -22,8 +22,8 @@ export interface ChangePasswordPayload {
   confirmPassword: string;
 }
 
+/** Token trong liên kết email tự xác định tài khoản nên không gửi email. */
 export interface ResetPasswordPayload {
-  email: string;
   token: string;
   newPassword: string;
   confirmPassword: string;
@@ -72,7 +72,6 @@ export function resetPassword(
   return api<{ message: string }>("/auth/reset-password", {
     method: "POST",
     body: JSON.stringify({
-      email: payload.email.trim(),
       token: payload.token,
       newPassword: payload.newPassword,
       confirmPassword: payload.confirmPassword,

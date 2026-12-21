@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -9,16 +9,60 @@ import {
   Loader2,
   AlertCircle,
   CheckCircle2,
+  RotateCw,
 } from "lucide-react";
 import { forgotPassword } from "../../services/authService";
 import {
   forgotPasswordSchema,
   type ForgotPasswordFormValues,
 } from "../../schemas/authSchemas";
+import { resendSecondsLeft } from "../../lib/passwordReset";
+
+const NEUTRAL_MESSAGE =
+  "Nếu tài khoản tồn tại, hướng dẫn đặt lại mật khẩu sẽ được gửi.";
 
 export const ForgotPasswordPage = () => {
   const [error, setError] = useState<string | null>(null);
   const [submittedMessage, setSubmittedMessage] = useState<string | null>(null);
+  // UC03 3A: nhớ email và lúc gửi để cho "Gửi lại" sau 60 giây.
+  const [sentTo, setSentTo] = useState<string | null>(null);
+  const [sentAt, setSentAt] = useState(0);
+  const [now, setNow] = useState(() => Date.now());
+  const [resending, setResending] = useState(false);
+  const secondsLeft = sentTo ? resendSecondsLeft(sentAt, now) : 0;
+
+  useEffect(() => {
+    if (!sentTo || secondsLeft === 0) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [sentTo, secondsLeft]);
+
+  const send = async (email: string) => {
+    setError(null);
+    try {
+      const res = await forgotPassword(email);
+      const at = Date.now();
+      setSentTo(email);
+      setSentAt(at);
+      setNow(at);
+      setSubmittedMessage(res?.message || NEUTRAL_MESSAGE);
+    } catch (err: unknown) {
+      setError(
+        (err as { message?: string })?.message ??
+          "Không thể gửi yêu cầu đặt lại mật khẩu. Vui lòng thử lại.",
+      );
+    }
+  };
+
+  const resend = async () => {
+    if (!sentTo || secondsLeft > 0) return;
+    setResending(true);
+    try {
+      await send(sentTo);
+    } finally {
+      setResending(false);
+    }
+  };
 
   const {
     register,
@@ -30,21 +74,8 @@ export const ForgotPasswordPage = () => {
     defaultValues: { email: "" },
   });
 
-  const onSubmit = async (values: ForgotPasswordFormValues) => {
-    setError(null);
-    try {
-      const res = await forgotPassword(values.email);
-      setSubmittedMessage(
-        res?.message ||
-          "Nếu tài khoản tồn tại, hướng dẫn đặt lại mật khẩu sẽ được gửi.",
-      );
-    } catch (err: unknown) {
-      setError(
-        (err as { message?: string })?.message ??
-          "Không thể gửi yêu cầu đặt lại mật khẩu. Vui lòng thử lại.",
-      );
-    }
-  };
+  const onSubmit = (values: ForgotPasswordFormValues) =>
+    send(values.email.trim());
 
   return (
     <div className="min-h-screen bg-[#0d1117] flex items-center justify-center p-4 font-sans">
@@ -75,8 +106,28 @@ export const ForgotPasswordPage = () => {
           <div className="space-y-4">
             <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs flex items-start gap-2.5">
               <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
-              <span className="leading-relaxed">{submittedMessage}</span>
+              <span className="leading-relaxed">
+                {submittedMessage} Liên kết có hiệu lực trong 15 phút. Nhớ kiểm
+                tra cả thư mục Spam.
+              </span>
             </div>
+            <button
+              type="button"
+              onClick={resend}
+              disabled={secondsLeft > 0 || resending}
+              className="w-full py-3 bg-slate-800 hover:bg-slate-700 disabled:opacity-60 disabled:hover:bg-slate-800 text-slate-200 font-semibold text-xs rounded-xl flex items-center justify-center gap-2 transition-all"
+            >
+              {resending ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <RotateCw className="w-4 h-4" />
+              )}
+              <span>
+                {secondsLeft > 0
+                  ? `Gửi lại sau ${secondsLeft} giây`
+                  : "Chưa nhận được? Gửi lại"}
+              </span>
+            </button>
             <Link
               to="/login"
               className="w-full py-3 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs rounded-xl flex items-center justify-center gap-2 transition-all shadow-lg shadow-emerald-500/20"

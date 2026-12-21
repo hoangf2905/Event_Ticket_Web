@@ -20,6 +20,26 @@ public sealed class PasswordResetEmailOptions
 
     public string ResetUrl { get; set; } = string.Empty;
 
+    /// <summary>
+    /// Liên kết đặt lại phải là HTTPS (OWASP); chỉ môi trường Development được
+    /// dùng http (vd. http://localhost:5173). Để trống: chưa cấu hình, hợp lệ.
+    /// </summary>
+    public static bool IsAllowedResetUrl(string? url, bool isDevelopment)
+    {
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            return true;
+        }
+
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri))
+        {
+            return false;
+        }
+
+        return uri.Scheme == Uri.UriSchemeHttps
+            || (isDevelopment && uri.Scheme == Uri.UriSchemeHttp);
+    }
+
     public bool IsConfigured() =>
         IsSmtpConfigured()
         && Uri.TryCreate(ResetUrl, UriKind.Absolute, out _);

@@ -11,13 +11,11 @@ namespace EventGO.Infrastructure.Authentication;
 
 public sealed class AuthService : IAuthService
 {
-    private const string InvalidResetMessage =
-        "Không thể đặt lại mật khẩu bằng thông tin đã cung cấp.";
-
     private readonly UserManager<ApplicationUser> _userManager;
     private readonly SignInManager<ApplicationUser> _signInManager;
     private readonly EventGoDbContext _dbContext;
-    private readonly IPasswordResetEmailSender _passwordResetEmailSender;
+    private readonly IPasswordResetRequestQueue _passwordResetQueue;
+    private readonly PasswordResetService _passwordReset;
     private readonly ILogger<AuthService> _logger;
     private readonly RefreshTokenService _refreshTokens;
 
@@ -25,14 +23,16 @@ public sealed class AuthService : IAuthService
         UserManager<ApplicationUser> userManager,
         SignInManager<ApplicationUser> signInManager,
         EventGoDbContext dbContext,
-        IPasswordResetEmailSender passwordResetEmailSender,
+        IPasswordResetRequestQueue passwordResetQueue,
+        PasswordResetService passwordReset,
         ILogger<AuthService> logger,
         RefreshTokenService refreshTokens)
     {
         _userManager = userManager;
         _signInManager = signInManager;
         _dbContext = dbContext;
-        _passwordResetEmailSender = passwordResetEmailSender;
+        _passwordResetQueue = passwordResetQueue;
+        _passwordReset = passwordReset;
         _logger = logger;
         _refreshTokens = refreshTokens;
     }
@@ -151,79 +151,21 @@ public sealed class AuthService : IAuthService
         return await MapUserAsync(user);
     }
 
-    public async Task ForgotPasswordAsync(
+    public Task ForgotPasswordAsync(
         ForgotPasswordRequest request,
         CancellationToken cancellationToken = default)
     {
-        var user = await _userManager.FindByEmailAsync(request.Email.Trim());
-
-        if (user is null || !user.IsActive)
-        {
-            return;
-        }
-
-        var token = await _userManager.GeneratePasswordResetTokenAsync(user);
-
-        try
-        {
-            await _passwordResetEmailSender.SendAsync(
-                user.Email!,
-                token,
-                cancellationToken);
-        }
-        catch (Exception exception) when (
-            exception is not OperationCanceledException)
-        {
-            // Keep the public response neutral. Never log the token or email.
-            _logger.LogError(
-                exception,
-                "Password reset email delivery failed for user {UserId}.",
-                user.Id);
-        }
-    }
-
-    public async Task<AuthOperationResult> ResetPasswordAsync(
-        ResetPasswordRequest request,
-        CancellationToken cancellationToken = default)
-    {
         cancellationToken.ThrowIfCancellationRequested();
-        var user = await _userManager.FindByEmailAsync(request.Email.Trim());
-
-        if (user is null || !user.IsActive)
-        {
-            return AuthOperationResult.Failure(InvalidResetMessage);
-        }
-
-        // Người dùng đã tự chọn mật khẩu mới: không còn dùng mật khẩu tạm.
-        // Identity lưu cờ cùng mật khẩu mới; thất bại thì trả lại giá trị cũ.
-        var mustChangePassword = user.MustChangePassword;
-        user.MustChangePassword = false;
-        var result = await _userManager.ResetPasswordAsync(
-            user,
-            request.Token,
-            request.NewPassword);
-        if (!result.Succeeded)
-        {
-            user.MustChangePassword = mustChangePassword;
-        }
-
-        if (result.Succeeded)
-        {
-            // Identity rotates SecurityStamp when the password hash changes.
-            return AuthOperationResult.Success();
-        }
-
-        if (result.Errors.Any(error =>
-            string.Equals(
-                error.Code,
-                "InvalidToken",
-                StringComparison.OrdinalIgnoreCase)))
-        {
-            return AuthOperationResult.Failure(InvalidResetMessage);
-        }
-
-        return FailureFromIdentity(result);
+        // Mọi email chỉ được xếp hàng rồi trả về ngay: phản hồi giống nhau về
+        // nội dung lẫn thời gian, không lộ tài khoản (OWASP). Đầy thì bỏ qua.
+        _passwordResetQueue.TryEnqueue(request.Email.Trim());
+        return Task.CompletedTask;
     }
+
+    public Task<AuthOperationResult> ResetPasswordAsync(
+        ResetPasswordRequest request,
+        CancellationToken cancellationToken = default) =>
+        _passwordReset.ResetAsync(request, cancellationToken);
 
     public async Task<AuthOperationResult> ChangePasswordAsync(
         Guid userId,
