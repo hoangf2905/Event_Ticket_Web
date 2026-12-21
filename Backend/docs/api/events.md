@@ -120,8 +120,9 @@ Anything else returns `400 { message, errors }`.
 
 **BR13: every organizer route above (create, edit, submit, publish, pause,
 resume, delete, cancel, `mine`, ticket types, staff assignment) also needs the
-`Organizer` system role.** Without it the call gets `403` with an empty body,
-before any organization check, even for an `Owner`/`Manager` member. A
+`Organizer` system role.** Without it the call gets `403` with
+`{ "error": { "code": "ORGANIZER_REQUIRED" }, "message": "..." }`, before any
+organization check, even for an `Owner`/`Manager` member. A
 customer becomes an Organizer by applying (`POST /api/organizer-applications`)
 and being approved by an admin. Public reads, saved events and check-in are
 unchanged.
@@ -242,7 +243,7 @@ listed.
 | DataAnnotations failure | `400` | `application/problem+json` (`ValidationProblemDetails`) |
 | Business validation, inactive category, bad `?status=` | `400` | `{ "message", "errors"? }` |
 | No / invalid token | `401` | empty |
-| Not PlatformAdmin on `/api/admin/...` | `403` | empty |
+| Not PlatformAdmin on `/api/admin/...` | `403` | `{ "error": { "code": "FORBIDDEN" }, "message" }` |
 | Organization `Staff` | `403` | `{ "message" }` |
 | Not a member of the organization, unknown event | `404` | `{ "message" }` |
 | Disallowed transition, concurrent change (row version), cancel with tickets sold | `409` | `{ "message" }` |
@@ -269,19 +270,20 @@ pre-existing behaviour of the reservation flow and is not changed here.
 On each submission and resubmission:
 
 1. **In-app:** the event shows up in `pending-count` and the pending list.
-2. **Email:** one BCC message goes to every active Platform Admin.
+2. **Email:** one BCC message to every active Platform Admin is queued in the
+   email outbox ([email-outbox.md](email-outbox.md)).
    - It reuses the `PasswordResetEmail` SMTP settings.
    - Set `EventApproval__AdminReviewUrl` to include a link to the admin review
      page.
    - If SMTP is not configured, no email is sent, but the event still appears
      in the pending list.
-   - Email failures are logged and never fail the request.
+   - Email problems never fail the request; the outbox retries failed sends.
 
 ## Organizer notification (FR50, UC23)
 
 After an admin approves or rejects an event, and the change is saved, one BCC
-email goes to every active `Owner`/`Manager` of the event's organization (the
+email is queued in the email outbox for every active `Owner`/`Manager` of the event's organization (the
 member and the account must both be active). It states the decision and the
 admin's note (the rejection reason, or the approval note, default
-`Đã duyệt.`). It uses the same SMTP settings as above; failures are logged and
-never fail the request. Hiding an event (`/hide`) sends nothing.
+`Đã duyệt.`). It uses the same SMTP settings as above; email problems never
+fail the request. Hiding an event (`/hide`) sends nothing.

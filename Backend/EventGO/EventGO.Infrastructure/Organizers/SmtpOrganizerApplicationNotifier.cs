@@ -1,28 +1,30 @@
-using System.Net;
-using System.Net.Mail;
 using EventGO.Application.Organizers;
 using EventGO.Infrastructure.Authentication;
+using EventGO.Infrastructure.Email;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace EventGO.Infrastructure.Organizers;
 
 /// <summary>
-/// Gửi email kết quả duyệt yêu cầu Ban tổ chức tới người nộp (FR50).
-/// Dùng chung cấu hình SMTP của PasswordResetEmail. Chưa cấu hình SMTP
-/// hoặc gửi lỗi chỉ ghi log: người nộp vẫn xem được kết quả trong trang
+/// Báo kết quả duyệt yêu cầu Ban tổ chức tới người nộp qua email (FR50).
+/// Email vào hàng đợi lưu bền và được tác vụ nền gửi, lỗi thì thử lại (NFR12).
+/// Chưa cấu hình SMTP thì chỉ ghi log: người nộp vẫn xem kết quả trong trang
 /// tài khoản.
 /// </summary>
 public sealed class SmtpOrganizerApplicationNotifier : IOrganizerApplicationNotifier
 {
     private readonly PasswordResetEmailOptions _smtp;
+    private readonly EmailOutbox _outbox;
     private readonly ILogger<SmtpOrganizerApplicationNotifier> _logger;
 
     public SmtpOrganizerApplicationNotifier(
         IOptions<PasswordResetEmailOptions> smtp,
+        EmailOutbox outbox,
         ILogger<SmtpOrganizerApplicationNotifier> logger)
     {
         _smtp = smtp.Value;
+        _outbox = outbox;
         _logger = logger;
     }
 
@@ -50,36 +52,21 @@ public sealed class SmtpOrganizerApplicationNotifier : IOrganizerApplicationNoti
         try
         {
             var approved = application.Status == "Approved";
-            using var message = new MailMessage
-            {
-                From = new MailAddress(_smtp.FromAddress, _smtp.FromName),
-                Subject = approved
-                    ? "[EventGO] Yêu cầu làm Ban tổ chức đã được duyệt"
-                    : "[EventGO] Yêu cầu làm Ban tổ chức bị từ chối",
-                Body = BuildBody(application, approved),
-                IsBodyHtml = false
-            };
-            message.To.Add(application.ApplicantEmail);
-
-            using var client = new SmtpClient(_smtp.Host, _smtp.Port)
-            {
-                EnableSsl = _smtp.EnableSsl
-            };
-
-            if (!string.IsNullOrWhiteSpace(_smtp.UserName))
-            {
-                client.Credentials = new NetworkCredential(
-                    _smtp.UserName,
-                    _smtp.Password);
-            }
-
-            await client.SendMailAsync(message, cancellationToken);
+            await _outbox.EnqueueAsync(
+                new OutgoingEmail(
+                    [application.ApplicantEmail],
+                    [],
+                    approved
+                        ? "[EventGO] Yêu cầu làm Ban tổ chức đã được duyệt"
+                        : "[EventGO] Yêu cầu làm Ban tổ chức bị từ chối",
+                    BuildBody(application, approved)),
+                cancellationToken);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
             _logger.LogError(
                 exception,
-                "Không gửi được email kết quả duyệt yêu cầu Ban tổ chức {ApplicationId}.",
+                "Không đưa được email kết quả duyệt yêu cầu Ban tổ chức {ApplicationId} vào hàng đợi.",
                 application.Id);
         }
     }

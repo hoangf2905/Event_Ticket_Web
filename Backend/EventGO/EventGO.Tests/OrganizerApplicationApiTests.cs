@@ -195,8 +195,9 @@ public sealed class OrganizerApplicationApiTests : IAsyncLifetime
             await SendAsync(HttpMethod.Get, "/api/admin/organizer-applications", adminToken));
         Assert.Equal(firstId, Assert.Single(pending.EnumerateArray()).GetProperty("id").GetGuid());
 
-        var approved = await ReadJsonAsync(
-            await SendAsync(HttpMethod.Get, "/api/admin/organizer-applications?status=approved", adminToken));
+        var approvedResponse = await SendAsync(HttpMethod.Get, "/api/admin/organizer-applications?status=approved", adminToken);
+        Assert.True(approvedResponse.IsSuccessStatusCode, await approvedResponse.Content.ReadAsStringAsync());
+        var approved = await ReadJsonAsync(approvedResponse);
         Assert.Equal(secondId, Assert.Single(approved.EnumerateArray()).GetProperty("id").GetGuid());
 
         foreach (var bad in new[] { "bogus", "5", "1" })
@@ -405,6 +406,235 @@ public sealed class OrganizerApplicationApiTests : IAsyncLifetime
         Assert.Equal(EventGO.Domain.Enums.OrganizerApplicationStatus.Pending, application.Status);
         Assert.Equal(0, await db.AdminAuditLogs.CountAsync());
         Assert.Empty(_factory.OrganizerApplicationNotifier.Notifications);
+    }
+
+    [Fact]
+    public async Task Approve_creates_organization_from_application_used_by_events()
+    {
+        // FR10: thông tin tổ chức Admin đã duyệt là "nhà tổ chức" hiển thị trên
+        // sự kiện (FR13, FR15); biểu mẫu sự kiện (UC14) không nhập lại tên BTC.
+        var (customerToken, customerId, _, refreshToken) = await CreateUserWithRefreshAsync("applicant");
+        var applicationId = await SubmitAsync(customerToken);
+        var (adminToken, _, _) = await CreateUserAsync("admin", SystemRoles.PlatformAdmin);
+
+        var approve = await SendAsync(
+            HttpMethod.Post, $"/api/admin/organizer-applications/{applicationId}/approve", adminToken, new { });
+        Assert.Equal(HttpStatusCode.OK, approve.StatusCode);
+
+        var refresh = await _client.PostAsJsonAsync("/api/auth/refresh-token", new { refreshToken });
+        var organizerToken = (await ReadJsonAsync(refresh)).GetProperty("accessToken").GetString()!;
+
+        var mine = await ReadJsonAsync(await SendAsync(HttpMethod.Get, "/api/organizations/mine", organizerToken));
+        var organization = Assert.Single(mine.EnumerateArray());
+        Assert.Equal("CLB Âm nhạc HUCE", organization.GetProperty("name").GetString());
+        Assert.Equal("clb@huce.edu.vn", organization.GetProperty("contactEmail").GetString());
+        Assert.Equal("0912345678", organization.GetProperty("contactPhone").GetString());
+        Assert.Equal("Tổ chức đêm nhạc sinh viên", organization.GetProperty("description").GetString());
+        Assert.Equal("Owner", organization.GetProperty("myRole").GetString());
+        // Tổ chức cá nhân: sự kiện tạo không chỉ định tổ chức sẽ thuộc tổ chức này.
+        Assert.True(organization.GetProperty("isPersonal").GetBoolean());
+        var organizationId = organization.GetProperty("id").GetGuid();
+
+        var createEvent = await SendAsync(HttpMethod.Post, "/api/events", organizerToken, EventBody());
+        Assert.Equal(HttpStatusCode.Created, createEvent.StatusCode);
+        Assert.Equal(organizationId, (await ReadJsonAsync(createEvent)).GetProperty("organizationId").GetGuid());
+
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<EventGoDbContext>();
+        Assert.Equal(customerId, (await db.Organizations.SingleAsync()).PersonalOwnerUserId);
+        var log = await db.AdminAuditLogs.SingleAsync(x => x.Action == AdminAuditActions.OrganizerApplicationApprove);
+        Assert.Contains(organizationId.ToString(), log.AfterJson);
+    }
+
+    [Fact]
+    public async Task Reapproval_updates_existing_personal_organization()
+    {
+        // BTC từng bị Admin hạ vai rồi đăng ký lại: tổ chức cá nhân cũ nhận thông
+        // tin mới được duyệt, không tạo tổ chức cá nhân thứ hai.
+        var (customerToken, customerId, _) = await CreateUserAsync("applicant");
+        Guid organizationId;
+        await using (var setup = _factory.Services.CreateAsyncScope())
+        {
+            var setupDb = setup.ServiceProvider.GetRequiredService<EventGoDbContext>();
+            var old = new EventGO.Domain.Entities.Organization
+            {
+                Name = "Tên cũ",
+                Description = "Mô tả cũ",
+                ContactEmail = "cu@example.com",
+                ContactPhone = "0900000000",
+                PersonalOwnerUserId = customerId
+            };
+            setupDb.Organizations.Add(old);
+            setupDb.OrganizationMembers.Add(new EventGO.Domain.Entities.OrganizationMember
+            {
+                OrganizationId = old.Id,
+                UserId = customerId,
+                Role = EventGO.Domain.Enums.OrganizationMemberRole.Owner
+            });
+            await setupDb.SaveChangesAsync();
+            organizationId = old.Id;
+        }
+
+        var applicationId = await SubmitAsync(customerToken);
+        var (adminToken, _, _) = await CreateUserAsync("admin", SystemRoles.PlatformAdmin);
+        var approve = await SendAsync(
+            HttpMethod.Post, $"/api/admin/organizer-applications/{applicationId}/approve", adminToken, new { });
+        Assert.Equal(HttpStatusCode.OK, approve.StatusCode);
+
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<EventGoDbContext>();
+        var organization = await db.Organizations.SingleAsync();
+        Assert.Equal(organizationId, organization.Id);
+        Assert.Equal("CLB Âm nhạc HUCE", organization.Name);
+        Assert.Equal("clb@huce.edu.vn", organization.ContactEmail);
+        Assert.Equal("0912345678", organization.ContactPhone);
+        Assert.Equal("Tổ chức đêm nhạc sinh viên", organization.Description);
+        Assert.Equal(1, await db.OrganizationMembers.CountAsync());
+    }
+
+    [Fact]
+    public async Task Admin_list_is_paginated()
+    {
+        // NFR10: danh sách có phân trang; tổng số ở header X-Total-Count như các danh sách khác.
+        var ids = new List<Guid>();
+        foreach (var prefix in new[] { "first", "second", "third" })
+        {
+            var (token, _, _) = await CreateUserAsync(prefix);
+            ids.Add(await SubmitAsync(token));
+        }
+
+        var (adminToken, _, _) = await CreateUserAsync("admin", SystemRoles.PlatformAdmin);
+
+        var firstPage = await SendAsync(
+            HttpMethod.Get, "/api/admin/organizer-applications?page=1&pageSize=2", adminToken);
+        Assert.Equal(HttpStatusCode.OK, firstPage.StatusCode);
+        Assert.Equal("3", firstPage.Headers.GetValues("X-Total-Count").Single());
+        Assert.Equal(
+            ids.Take(2),
+            (await ReadJsonAsync(firstPage)).EnumerateArray().Select(x => x.GetProperty("id").GetGuid()));
+
+        var secondPage = await SendAsync(
+            HttpMethod.Get, "/api/admin/organizer-applications?page=2&pageSize=2", adminToken);
+        Assert.Equal(
+            [ids[2]],
+            (await ReadJsonAsync(secondPage)).EnumerateArray().Select(x => x.GetProperty("id").GetGuid()));
+
+        foreach (var bad in new[] { "page=0", "pageSize=0", "pageSize=101" })
+        {
+            var response = await SendAsync(
+                HttpMethod.Get, $"/api/admin/organizer-applications?{bad}", adminToken);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        }
+    }
+
+    [Theory]
+    [InlineData("abc")]
+    [InlineData("091234567")]
+    [InlineData("1912345678")]
+    [InlineData("091234567890")]
+    public async Task Invalid_phone_returns_400(string phone)
+    {
+        // NFR04, UC04 ngoại lệ 1: server kiểm định dạng như biểu mẫu web.
+        var (token, _, _) = await CreateUserAsync("applicant");
+
+        var response = await SendAsync(
+            HttpMethod.Post,
+            "/api/organizer-applications",
+            token,
+            new
+            {
+                organizationName = "CLB Âm nhạc HUCE",
+                contactEmail = "clb@huce.edu.vn",
+                contactPhone = phone,
+                description = "Tổ chức đêm nhạc sinh viên"
+            });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Admin_list_shows_applicant_current_roles()
+    {
+        var (customerToken, customerId, _) = await CreateUserAsync("applicant");
+        var applicationId = await SubmitAsync(customerToken);
+        var (adminToken, _, _) = await CreateUserAsync("admin", SystemRoles.PlatformAdmin);
+
+        var before = await ReadJsonAsync(
+            await SendAsync(HttpMethod.Get, "/api/admin/organizer-applications", adminToken));
+        Assert.Equal(
+            [SystemRoles.Customer],
+            Assert.Single(before.EnumerateArray()).GetProperty("applicantSystemRoles")
+                .EnumerateArray().Select(x => x.GetString()));
+
+        // Người nộp được cấp vai Admin trong lúc chờ: Admin duyệt thấy ngay để từ chối.
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var applicant = await users.FindByIdAsync(customerId.ToString());
+            Assert.True((await users.RemoveFromRoleAsync(applicant!, SystemRoles.Customer)).Succeeded);
+            Assert.True((await users.AddToRoleAsync(applicant!, SystemRoles.PlatformAdmin)).Succeeded);
+        }
+
+        var after = await ReadJsonAsync(
+            await SendAsync(HttpMethod.Get, "/api/admin/organizer-applications", adminToken));
+        var item = Assert.Single(after.EnumerateArray());
+        Assert.Equal(applicationId, item.GetProperty("id").GetGuid());
+        Assert.Equal(
+            [SystemRoles.PlatformAdmin],
+            item.GetProperty("applicantSystemRoles").EnumerateArray().Select(x => x.GetString()));
+    }
+
+    [Fact]
+    public async Task Deadlock_during_approve_returns_409_conflict_and_changes_nothing()
+    {
+        // UC22 ngoại lệ 4: xung đột cập nhật thì yêu cầu tải lại, không trả lỗi 500.
+        var (customerToken, customerId, _) = await CreateUserAsync("applicant");
+        var applicationId = await SubmitAsync(customerToken);
+        var (adminToken, _, _) = await CreateUserAsync("admin", SystemRoles.PlatformAdmin);
+
+        _factory.NextSaveChangesFault = new DbUpdateException("deadlock", SqlExceptions.Deadlock());
+        var approve = await SendAsync(
+            HttpMethod.Post, $"/api/admin/organizer-applications/{applicationId}/approve", adminToken, new { });
+
+        Assert.Equal(HttpStatusCode.Conflict, approve.StatusCode);
+        Assert.Equal(
+            "CONFLICT",
+            (await ReadJsonAsync(approve)).GetProperty("error").GetProperty("code").GetString());
+
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<EventGoDbContext>();
+        Assert.Equal(
+            EventGO.Domain.Enums.OrganizerApplicationStatus.Pending,
+            (await db.OrganizerApplications.SingleAsync(x => x.Id == applicationId)).Status);
+        Assert.Equal(0, await db.AdminAuditLogs.CountAsync());
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var user = await users.FindByIdAsync(customerId.ToString());
+        Assert.Equal([SystemRoles.Customer], await users.GetRolesAsync(user!));
+        Assert.Empty(_factory.OrganizerApplicationNotifier.Notifications);
+    }
+
+    private static object EventBody()
+    {
+        var start = DateTimeOffset.UtcNow.AddDays(10);
+        return new
+        {
+            title = "Đêm nhạc HUCE",
+            description = "<p>Mô tả sự kiện</p>",
+            categoryId = Guid.Parse("0d6f2a1e-6c1b-4b1e-9a51-1f0a8d6e3b01"),
+            venueName = "Nhà hát Lớn",
+            address = "1 Tràng Tiền",
+            city = "Hà Nội",
+            startsAt = start,
+            endsAt = start.AddHours(4),
+            ticketTypes = new object[]
+            {
+                new
+                {
+                    name = "Thường", price = 200_000m, totalQuantity = 100, maxQuantityPerOrder = 5,
+                    saleStartsAt = DateTimeOffset.UtcNow.AddHours(-1), saleEndsAt = start.AddHours(3)
+                }
+            }
+        };
     }
 
     private static object OrganizationBody() => new

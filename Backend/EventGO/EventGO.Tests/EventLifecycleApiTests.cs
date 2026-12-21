@@ -134,7 +134,8 @@ public sealed class EventLifecycleApiTests : IAsyncLifetime
         // Tổ chức không gọi được API duyệt.
         var forbidden = await SendAsync(HttpMethod.Post, $"/api/admin/events/{eventId}/approve", org.OwnerToken, new { });
         Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
-        Assert.Equal(0, (await forbidden.Content.ReadAsByteArrayAsync()).Length);
+        // NFR16: 403 do policy có body giải thích lý do.
+        Assert.Equal("FORBIDDEN", (await ReadJsonAsync(forbidden)).GetProperty("error").GetProperty("code").GetString());
 
         // Từ chối → sửa → gửi lại (báo Admin là gửi lại).
         var rejected = await SendAsync(HttpMethod.Post, $"/api/admin/events/{eventId}/reject", adminToken,

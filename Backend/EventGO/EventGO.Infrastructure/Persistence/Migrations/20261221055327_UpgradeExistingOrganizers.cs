@@ -68,7 +68,7 @@ namespace EventGO.Infrastructure.Persistence.Migrations
                     SELECT NEWID(), NULL, N'user.assign-role', N'User',
                            LOWER(CONVERT(nvarchar(36), [UserId])),
                            N'{"roles":["Customer"]}', N'{"roles":["Organizer"]}',
-                           N'{{UpgradeReason}}', NULL, NULL, SYSDATETIMEOFFSET()
+                           N'{{UpgradeReason}}', NULL, NULL, TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')
                     FROM @Upgraded;
                 END;
                 """);
@@ -79,6 +79,8 @@ namespace EventGO.Infrastructure.Persistence.Migrations
         {
             // Không hạ vai lại: tài khoản đã được dùng như Ban tổ chức. Chỉ bỏ các
             // dòng nhật ký hệ thống để cột ActorUserId trở lại NOT NULL.
+            // Lưu ý: Down rồi Up lại thì không còn ai để nâng vai (họ đã là Organizer),
+            // nên các dòng nhật ký nâng vai bị xóa ở đây không được tạo lại.
             migrationBuilder.Sql(
                 $"""
                 DELETE FROM [AdminAuditLogs]

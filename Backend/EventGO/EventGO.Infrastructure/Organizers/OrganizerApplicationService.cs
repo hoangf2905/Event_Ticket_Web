@@ -96,7 +96,7 @@ public class OrganizerApplicationService : IOrganizerApplicationService
 
         return new OrganizerApplicationResult(
             OrganizerApplicationError.None,
-            ToResponse(application, user));
+            ToResponse(application, user, roles.Order(StringComparer.Ordinal).ToArray()));
     }
 
     public async Task<List<OrganizerApplicationResponse>> GetMineAsync(
@@ -105,28 +105,34 @@ public class OrganizerApplicationService : IOrganizerApplicationService
     {
         var rows = await Query()
             .Where(x => x.Application.UserId == userId)
+            .OrderByDescending(x => x.Application.CreatedAt)
+            .ThenByDescending(x => x.Application.Id)
             .ToListAsync(cancellationToken);
 
-        return rows
-            .OrderByDescending(x => x.Application.CreatedAt)
-            .Select(x => ToResponse(x.Application, x.User))
-            .ToList();
+        return await ToResponsesAsync(rows, cancellationToken);
     }
 
-    public async Task<List<OrganizerApplicationResponse>> GetForReviewAsync(
+    public async Task<(List<OrganizerApplicationResponse> Items, int TotalCount)> GetForReviewAsync(
         OrganizerApplicationStatus status,
+        int page,
+        int pageSize,
         CancellationToken cancellationToken = default)
     {
-        var rows = await Query()
-            .Where(x => x.Application.Status == status)
-            .ToListAsync(cancellationToken);
+        var query = Query().Where(x => x.Application.Status == status);
+        var totalCount = await query.CountAsync(cancellationToken);
 
         // Hàng chờ duyệt: gửi trước xử lý trước. Đã xử lý: mới xử lý lên đầu.
+        // Id làm khóa phụ để phân trang ổn định khi trùng thời điểm (NFR10).
         var ordered = status == OrganizerApplicationStatus.Pending
-            ? rows.OrderBy(x => x.Application.CreatedAt)
-            : rows.OrderByDescending(x => x.Application.ReviewedAt ?? x.Application.CreatedAt);
+            ? query.OrderBy(x => x.Application.CreatedAt).ThenBy(x => x.Application.Id)
+            : query.OrderByDescending(x => x.Application.ReviewedAt).ThenByDescending(x => x.Application.Id);
 
-        return ordered.Select(x => ToResponse(x.Application, x.User)).ToList();
+        var rows = await ordered
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .ToListAsync(cancellationToken);
+
+        return (await ToResponsesAsync(rows, cancellationToken), totalCount);
     }
 
     public async Task<OrganizerApplicationResult> ApproveAsync(
@@ -196,6 +202,11 @@ public class OrganizerApplicationService : IOrganizerApplicationService
                 return new(OrganizerApplicationError.Conflict);
             }
 
+            // FR10, FR13, FR15: thông tin tổ chức Admin vừa duyệt là "nhà tổ chức"
+            // của các sự kiện BTC tạo (UC14 không nhập lại tên BTC).
+            var (organizationBefore, organizationAfter) =
+                await ApplyApprovedOrganizationAsync(application, now, cancellationToken);
+
             // Không đổi security stamp: phiên hiện tại vẫn dùng được và vai mới
             // có hiệu lực từ lần đăng nhập hoặc làm mới token kế tiếp (UC22 bước 6).
             var rolesAfter = rolesBefore
@@ -212,20 +223,25 @@ public class OrganizerApplicationService : IOrganizerApplicationService
                 new
                 {
                     status = OrganizerApplicationStatus.Pending.ToString(),
-                    roles = rolesBefore.Order(StringComparer.Ordinal).ToArray()
+                    roles = rolesBefore.Order(StringComparer.Ordinal).ToArray(),
+                    organization = organizationBefore
                 },
                 new
                 {
                     status = OrganizerApplicationStatus.Approved.ToString(),
-                    roles = rolesAfter
+                    roles = rolesAfter,
+                    organization = organizationAfter
                 },
                 reviewNote);
 
             await _dbContext.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
         }
-        catch (DbUpdateConcurrencyException)
+        catch (Exception exception)
+            when (exception is DbUpdateConcurrencyException || exception.IsDeadlock())
         {
+            // UC22 ngoại lệ 4: dữ liệu vừa bị thao tác khác thay đổi, transaction đã
+            // rollback; Admin tải lại rồi thử lại.
             _dbContext.ChangeTracker.Clear();
             return new(OrganizerApplicationError.Conflict);
         }
@@ -287,14 +303,70 @@ public class OrganizerApplicationService : IOrganizerApplicationService
             await _dbContext.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
         }
-        catch (DbUpdateConcurrencyException)
+        catch (Exception exception)
+            when (exception is DbUpdateConcurrencyException || exception.IsDeadlock())
         {
+            // UC22 ngoại lệ 4: dữ liệu vừa bị thao tác khác thay đổi, transaction đã
+            // rollback; Admin tải lại rồi thử lại.
             _dbContext.ChangeTracker.Clear();
             return new(OrganizerApplicationError.Conflict);
         }
 
         return await CompleteReviewAsync(applicationId, cancellationToken);
     }
+
+    /// <summary>
+    /// Tạo tổ chức cá nhân của BTC từ thông tin đã duyệt, hoặc cập nhật tổ chức cá
+    /// nhân sẵn có (BTC từng bị hạ vai rồi đăng ký lại). Không mở khóa tổ chức bị khóa.
+    /// Trả về ảnh chụp trước/sau cho nhật ký quản trị.
+    /// </summary>
+    private async Task<(object? Before, object After)> ApplyApprovedOrganizationAsync(
+        OrganizerApplication application,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var organization = await _dbContext.Organizations
+            .SingleOrDefaultAsync(x => x.PersonalOwnerUserId == application.UserId, cancellationToken);
+
+        object? before = null;
+        if (organization is null)
+        {
+            organization = new Organization
+            {
+                PersonalOwnerUserId = application.UserId,
+                Address = string.Empty,
+                CreatedAt = now
+            };
+            _dbContext.Organizations.Add(organization);
+            _dbContext.OrganizationMembers.Add(new OrganizationMember
+            {
+                OrganizationId = organization.Id,
+                UserId = application.UserId,
+                Role = OrganizationMemberRole.Owner
+            });
+        }
+        else
+        {
+            before = OrganizationSnapshot(organization);
+        }
+
+        organization.Name = application.OrganizationName;
+        organization.ContactEmail = application.ContactEmail;
+        organization.ContactPhone = application.ContactPhone;
+        organization.Description = application.Description;
+
+        await _dbContext.SaveChangesAsync(cancellationToken);
+        return (before, OrganizationSnapshot(organization));
+    }
+
+    private static object OrganizationSnapshot(Organization organization) => new
+    {
+        id = organization.Id,
+        name = organization.Name,
+        contactEmail = organization.ContactEmail,
+        contactPhone = organization.ContactPhone,
+        description = organization.Description
+    };
 
     /// <summary>
     /// Chuyển yêu cầu khỏi Chờ duyệt bằng một lệnh UPDATE có điều kiện. Hai
@@ -328,12 +400,13 @@ public class OrganizerApplicationService : IOrganizerApplicationService
         CancellationToken cancellationToken)
     {
         var row = await Query()
-            .SingleAsync(x => x.Application.Id == applicationId, cancellationToken);
-        var response = ToResponse(row.Application, row.User);
+            .SingleAsync(x => x.Application.Id == applicationId, CancellationToken.None);
+        var response = (await ToResponsesAsync([row], CancellationToken.None)).Single();
 
         try
         {
-            await _notifier.NotifyResultAsync(response, cancellationToken);
+            // Quyết định đã commit: client hủy request cũng không bỏ thông báo (NFR12).
+            await _notifier.NotifyResultAsync(response, CancellationToken.None);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -356,7 +429,7 @@ public class OrganizerApplicationService : IOrganizerApplicationService
                 && x.Application.Status == OrganizerApplicationStatus.Pending)
             .FirstOrDefaultAsync(cancellationToken);
 
-        return row is null ? null : ToResponse(row.Application, row.User);
+        return row is null ? null : (await ToResponsesAsync([row], cancellationToken)).Single();
     }
 
     private IQueryable<ApplicationRow> Query() =>
@@ -365,9 +438,36 @@ public class OrganizerApplicationService : IOrganizerApplicationService
             on application.UserId equals user.Id
         select new ApplicationRow { Application = application, User = user };
 
+    private async Task<List<OrganizerApplicationResponse>> ToResponsesAsync(
+        IReadOnlyCollection<ApplicationRow> rows,
+        CancellationToken cancellationToken)
+    {
+        var userIds = rows.Select(x => x.User.Id).Distinct().ToList();
+        var roleRows = await (
+                from userRole in _dbContext.UserRoles.AsNoTracking()
+                join role in _dbContext.Roles.AsNoTracking()
+                    on userRole.RoleId equals role.Id
+                where userIds.Contains(userRole.UserId)
+                select new { userRole.UserId, role.Name })
+            .ToListAsync(cancellationToken);
+        var rolesByUser = roleRows
+            .GroupBy(x => x.UserId)
+            .ToDictionary(
+                group => group.Key,
+                group => group.Select(x => x.Name!).Order(StringComparer.Ordinal).ToArray());
+
+        return rows
+            .Select(x => ToResponse(
+                x.Application,
+                x.User,
+                rolesByUser.GetValueOrDefault(x.User.Id) ?? []))
+            .ToList();
+    }
+
     private static OrganizerApplicationResponse ToResponse(
         OrganizerApplication application,
-        ApplicationUser user) =>
+        ApplicationUser user,
+        IReadOnlyList<string> applicantSystemRoles) =>
         new(
             application.Id,
             application.UserId,
@@ -380,7 +480,8 @@ public class OrganizerApplicationService : IOrganizerApplicationService
             application.Status.ToString(),
             application.ReviewNote,
             application.CreatedAt,
-            application.ReviewedAt);
+            application.ReviewedAt,
+            applicantSystemRoles);
 
     private sealed class ApplicationRow
     {

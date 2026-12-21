@@ -1,3 +1,4 @@
+using EventGO.Application.Authentication;
 using EventGO.Application.Authorization;
 using EventGO.Application.Organizations;
 using EventGO.Application.Organizations.Dtos;
@@ -89,7 +90,8 @@ public class OrganizationService : IOrganizationService
                 organization.ContactPhone,
                 organization.Address,
                 organization.CreatedAt,
-                member.Role
+                member.Role,
+                IsPersonal = organization.PersonalOwnerUserId == currentUserId
             }
         ).ToListAsync(cancellationToken);
 
@@ -102,6 +104,7 @@ public class OrganizationService : IOrganizationService
             ContactPhone = row.ContactPhone,
             Address = row.Address,
             MyRole = row.Role.ToString(),
+            IsPersonal = row.IsPersonal,
             CreatedAt = row.CreatedAt
         }).ToList();
     }
@@ -125,7 +128,7 @@ public class OrganizationService : IOrganizationService
             .AsNoTracking()
             .SingleAsync(x => x.Id == organizationId, cancellationToken);
 
-        return MapOrganization(organization, membership.Role);
+        return MapOrganization(organization, membership.Role, currentUserId);
     }
 
     public async Task<(
@@ -163,12 +166,13 @@ public class OrganizationService : IOrganizationService
 
         await _dbContext.SaveChangesAsync(cancellationToken);
 
-        return (MapOrganization(organization, membership.Role), false);
+        return (MapOrganization(organization, membership.Role, currentUserId), false);
     }
 
     private static OrganizationResponse MapOrganization(
         Organization organization,
-        OrganizationMemberRole role)
+        OrganizationMemberRole role,
+        Guid currentUserId)
     {
         return new OrganizationResponse
         {
@@ -179,6 +183,7 @@ public class OrganizationService : IOrganizationService
             ContactPhone = organization.ContactPhone,
             Address = organization.Address,
             MyRole = role.ToString(),
+            IsPersonal = organization.PersonalOwnerUserId == currentUserId,
             CreatedAt = organization.CreatedAt
         };
     }
@@ -217,6 +222,11 @@ public class OrganizationService : IOrganizationService
         if (user is null || !user.IsActive)
         {
             return new(null, OrganizationMemberError.UserNotFound);
+        }
+
+        if (!await CanHoldRoleAsync(user.Id, request.Role, cancellationToken))
+        {
+            return new(null, OrganizationMemberError.NotOrganizer);
         }
 
         var alreadyMember = await _dbContext.OrganizationMembers
@@ -339,6 +349,11 @@ public class OrganizationService : IOrganizationService
             return new(null, OrganizationMemberError.InvalidRole);
         }
 
+        if (!await CanHoldRoleAsync(target.UserId, request.Role, cancellationToken))
+        {
+            return new(null, OrganizationMemberError.NotOrganizer);
+        }
+
         target.Role = (OrganizationMemberRole)request.Role;
         await _dbContext.SaveChangesAsync(cancellationToken);
 
@@ -432,6 +447,11 @@ public class OrganizationService : IOrganizationService
         if (!target.IsActive || !targetUserActive)
         {
             return new(null, OrganizationMemberError.InvalidTransferTarget);
+        }
+
+        if (!await CanHoldRoleAsync(target.UserId, (int)OrganizationMemberRole.Owner, cancellationToken))
+        {
+            return new(null, OrganizationMemberError.NotOrganizer);
         }
 
         var currentOwner = await _dbContext.OrganizationMembers
@@ -535,6 +555,29 @@ public class OrganizationService : IOrganizationService
             IsActive = member.IsActive,
             JoinedAt = member.JoinedAt
         };
+
+    /// <summary>
+    /// BR13: Owner/Manager quản lý sự kiện như Ban tổ chức, nên phải là tài khoản
+    /// có vai Organizer (đã được Admin duyệt). Staff chưa ràng buộc ở đây.
+    /// </summary>
+    private async Task<bool> CanHoldRoleAsync(
+        Guid userId,
+        int role,
+        CancellationToken cancellationToken)
+    {
+        if (role != (int)OrganizationMemberRole.Owner
+            && role != (int)OrganizationMemberRole.Manager)
+        {
+            return true;
+        }
+
+        return await (
+            from userRole in _dbContext.UserRoles
+            join systemRole in _dbContext.Roles on userRole.RoleId equals systemRole.Id
+            where userRole.UserId == userId && systemRole.Name == SystemRoles.Organizer
+            select userRole.UserId
+        ).AnyAsync(cancellationToken);
+    }
 
     private static bool IsAssignableRole(int role) =>
         role == (int)OrganizationMemberRole.Manager

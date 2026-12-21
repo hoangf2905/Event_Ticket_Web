@@ -24,18 +24,22 @@ public sealed class PlatformAdminOrganizerApplicationsController : ControllerBas
         _service = service;
     }
 
-    /// <summary>Danh sách theo trạng thái (tên enum, không phân biệt hoa thường). Mặc định Pending.</summary>
+    /// <summary>
+    /// Danh sách theo trạng thái (tên enum, không phân biệt hoa thường), mặc định
+    /// Pending. Body là mảng của trang hiện tại; tổng số ở header X-Total-Count (NFR10).
+    /// </summary>
     [HttpGet]
+    [ProducesResponseType(typeof(List<OrganizerApplicationResponse>), StatusCodes.Status200OK)]
     public async Task<IActionResult> Get(
-        [FromQuery] string? status,
+        [FromQuery] OrganizerApplicationReviewQuery query,
         CancellationToken cancellationToken)
     {
         var filter = OrganizerApplicationStatus.Pending;
-        if (!string.IsNullOrWhiteSpace(status))
+        if (!string.IsNullOrWhiteSpace(query.Status))
         {
-            if (!Enum.TryParse(status, ignoreCase: true, out filter)
+            if (!Enum.TryParse(query.Status, ignoreCase: true, out filter)
                 || !Enum.IsDefined(filter)
-                || int.TryParse(status, out _))
+                || int.TryParse(query.Status, out _))
             {
                 return BadRequest(new MessageResponse(
                     "Trạng thái yêu cầu không hợp lệ.",
@@ -43,7 +47,13 @@ public sealed class PlatformAdminOrganizerApplicationsController : ControllerBas
             }
         }
 
-        return Ok(await _service.GetForReviewAsync(filter, cancellationToken));
+        var (items, totalCount) = await _service.GetForReviewAsync(
+            filter,
+            query.Page,
+            query.PageSize,
+            cancellationToken);
+        Response.Headers[EventsController.TotalCountHeader] = totalCount.ToString();
+        return Ok(items);
     }
 
     [HttpPost("{applicationId:guid}/approve")]

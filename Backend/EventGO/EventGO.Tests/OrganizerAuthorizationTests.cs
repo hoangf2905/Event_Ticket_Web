@@ -139,6 +139,174 @@ public sealed class OrganizerAuthorizationTests : IAsyncLifetime
         Assert.Equal(2, await verifyDb.TicketTypes.CountAsync(x => x.EventId == eventId && x.IsActive));
     }
 
+    [Fact]
+    public async Task Forbidden_responses_explain_why()
+    {
+        // NFR16: thông báo lỗi dễ hiểu; NFR19: định dạng phản hồi nhất quán.
+        var (customerToken, _) = await CreateUserAsync("customer");
+
+        var createEvent = await SendAsync(HttpMethod.Post, "/api/events", customerToken, EventBody());
+        Assert.Equal(HttpStatusCode.Forbidden, createEvent.StatusCode);
+        var organizerBody = await ReadJsonAsync(createEvent);
+        Assert.Equal("ORGANIZER_REQUIRED", organizerBody.GetProperty("error").GetProperty("code").GetString());
+        Assert.Contains("Ban tổ chức", organizerBody.GetProperty("message").GetString());
+
+        var adminList = await SendAsync(HttpMethod.Get, "/api/admin/organizer-applications", customerToken);
+        Assert.Equal(HttpStatusCode.Forbidden, adminList.StatusCode);
+        var adminBody = await ReadJsonAsync(adminList);
+        Assert.Equal("FORBIDDEN", adminBody.GetProperty("error").GetProperty("code").GetString());
+        Assert.False(string.IsNullOrWhiteSpace(adminBody.GetProperty("message").GetString()));
+    }
+
+    [Fact]
+    public async Task Customer_cannot_change_organization_data_but_can_list_own()
+    {
+        // BR12: dữ liệu tổ chức là dữ liệu của Ban tổ chức. Khách hàng còn là thành
+        // viên (dữ liệu cũ) chỉ xem được danh sách tổ chức của mình.
+        var (customerToken, customerId) = await CreateUserAsync("customer");
+        var (organizerToken, organizerId) = await CreateUserAsync("organizer", SystemRoles.Organizer);
+        var organizationId = await SeedOrganizationAsync(
+            (customerId, OrganizationMemberRole.Owner),
+            (organizerId, OrganizationMemberRole.Manager));
+        Guid organizerMemberId;
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<EventGoDbContext>();
+            organizerMemberId = await db.OrganizationMembers
+                .Where(x => x.UserId == organizerId).Select(x => x.Id).SingleAsync();
+        }
+
+        var mine = await SendAsync(HttpMethod.Get, "/api/organizations/mine", customerToken);
+        Assert.Equal(HttpStatusCode.OK, mine.StatusCode);
+        Assert.Single((await ReadJsonAsync(mine)).EnumerateArray());
+
+        var requests = new (HttpMethod Method, string Path, object? Body)[]
+        {
+            (HttpMethod.Get, $"/api/organizations/{organizationId}", null),
+            (HttpMethod.Put, $"/api/organizations/{organizationId}", OrganizationBody()),
+            (HttpMethod.Get, $"/api/organizations/{organizationId}/members", null),
+            (HttpMethod.Post, $"/api/organizations/{organizationId}/members", new { email = "x@example.com", role = 2 }),
+            (HttpMethod.Put, $"/api/organizations/{organizationId}/members/{organizerMemberId}/role", new { role = 3 }),
+            (HttpMethod.Put, $"/api/organizations/{organizationId}/members/{organizerMemberId}/status", new { isActive = false }),
+            (HttpMethod.Post, $"/api/organizations/{organizationId}/transfer-ownership", new { newOwnerMemberId = organizerMemberId })
+        };
+
+        foreach (var (method, path, body) in requests)
+        {
+            var response = await SendAsync(method, path, customerToken, body);
+            Assert.True(
+                response.StatusCode == HttpStatusCode.Forbidden,
+                $"{method} {path} → {(int)response.StatusCode}, mong đợi 403");
+        }
+
+        await using var verify = _factory.Services.CreateAsyncScope();
+        var verifyDb = verify.ServiceProvider.GetRequiredService<EventGoDbContext>();
+        Assert.Equal("Tổ chức thử", (await verifyDb.Organizations.SingleAsync()).Name);
+        var organizerMember = await verifyDb.OrganizationMembers.SingleAsync(x => x.Id == organizerMemberId);
+        Assert.Equal(OrganizationMemberRole.Manager, organizerMember.Role);
+        Assert.True(organizerMember.IsActive);
+    }
+
+    [Fact]
+    public async Task Only_organizer_accounts_can_be_manager_or_owner()
+    {
+        // BR13: vai Ban tổ chức chỉ có được khi Admin duyệt. Manager/Owner quản lý
+        // sự kiện như BTC nên phải là tài khoản Ban tổ chức.
+        var (ownerToken, ownerId) = await CreateUserAsync("owner", SystemRoles.Organizer);
+        var (_, customerId) = await CreateUserAsync("customer");
+        var (_, otherOrganizerId) = await CreateUserAsync("organizer", SystemRoles.Organizer);
+        var organizationId = await SeedOrganizationAsync(
+            (ownerId, OrganizationMemberRole.Owner),
+            (customerId, OrganizationMemberRole.Staff));
+        string customerEmail, organizerEmail;
+        Guid customerMemberId;
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<EventGoDbContext>();
+            customerEmail = await db.Users.Where(x => x.Id == customerId).Select(x => x.Email!).SingleAsync();
+            organizerEmail = await db.Users.Where(x => x.Id == otherOrganizerId).Select(x => x.Email!).SingleAsync();
+            customerMemberId = await db.OrganizationMembers
+                .Where(x => x.UserId == customerId).Select(x => x.Id).SingleAsync();
+        }
+
+        var promote = await SendAsync(
+            HttpMethod.Put,
+            $"/api/organizations/{organizationId}/members/{customerMemberId}/role",
+            ownerToken,
+            new { role = (int)OrganizationMemberRole.Manager });
+        Assert.Equal(HttpStatusCode.BadRequest, promote.StatusCode);
+        Assert.Contains("Ban tổ chức", (await ReadJsonAsync(promote)).GetProperty("message").GetString());
+
+        var transfer = await SendAsync(
+            HttpMethod.Post,
+            $"/api/organizations/{organizationId}/transfer-ownership",
+            ownerToken,
+            new { newOwnerMemberId = customerMemberId });
+        Assert.Equal(HttpStatusCode.BadRequest, transfer.StatusCode);
+
+        // Khách hàng chưa là thành viên: thêm làm Manager bị từ chối.
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<EventGoDbContext>();
+            db.OrganizationMembers.Remove(await db.OrganizationMembers.SingleAsync(x => x.Id == customerMemberId));
+            await db.SaveChangesAsync();
+        }
+
+        var addCustomer = await SendAsync(
+            HttpMethod.Post,
+            $"/api/organizations/{organizationId}/members",
+            ownerToken,
+            new { email = customerEmail, role = (int)OrganizationMemberRole.Manager });
+        Assert.Equal(HttpStatusCode.BadRequest, addCustomer.StatusCode);
+
+        var addOrganizer = await SendAsync(
+            HttpMethod.Post,
+            $"/api/organizations/{organizationId}/members",
+            ownerToken,
+            new { email = organizerEmail, role = (int)OrganizationMemberRole.Manager });
+        Assert.True(addOrganizer.IsSuccessStatusCode, $"→ {(int)addOrganizer.StatusCode}");
+
+        await using var verify = _factory.Services.CreateAsyncScope();
+        var verifyDb = verify.ServiceProvider.GetRequiredService<EventGoDbContext>();
+        Assert.False(await verifyDb.OrganizationMembers.AnyAsync(x => x.UserId == customerId));
+        Assert.Equal(
+            OrganizationMemberRole.Owner,
+            (await verifyDb.OrganizationMembers.SingleAsync(x => x.UserId == ownerId)).Role);
+    }
+
+    private async Task<Guid> SeedOrganizationAsync(params (Guid UserId, OrganizationMemberRole Role)[] members)
+    {
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<EventGoDbContext>();
+        var organization = new Organization
+        {
+            Name = "Tổ chức thử",
+            ContactEmail = $"org-{Guid.NewGuid():N}@example.com"
+        };
+        db.Organizations.Add(organization);
+        foreach (var (userId, role) in members)
+        {
+            db.OrganizationMembers.Add(new OrganizationMember
+            {
+                OrganizationId = organization.Id,
+                UserId = userId,
+                Role = role
+            });
+        }
+
+        await db.SaveChangesAsync();
+        return organization.Id;
+    }
+
+    private static object OrganizationBody() => new
+    {
+        name = "Đổi tên",
+        description = "Mô tả",
+        contactEmail = "doi@example.com",
+        contactPhone = "0912345678",
+        address = "Hà Nội"
+    };
+
     private static object EventBody(string title = "Đêm nhạc HUCE")
     {
         var start = DateTimeOffset.UtcNow.AddDays(10);

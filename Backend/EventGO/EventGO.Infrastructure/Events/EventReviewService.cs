@@ -186,7 +186,8 @@ public sealed class EventReviewService : IEventReviewService
         var saved = await SaveAndLoadAsync(evt, cancellationToken);
         if (saved.Data is not null)
         {
-            await NotifyOrganizerAsync(evt, note, cancellationToken);
+            // Quyết định đã lưu: client hủy request cũng không bỏ thông báo (NFR12).
+            await NotifyOrganizerAsync(evt, note, CancellationToken.None);
         }
 
         return saved;

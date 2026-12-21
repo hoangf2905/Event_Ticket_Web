@@ -779,7 +779,9 @@ internal sealed class TestEventGoDbContext : EventGoDbContext
                     property.SetColumnType("TEXT");
                 }
 
-                if (property.ClrType == typeof(DateTimeOffset))
+                // SQLite không so sánh/sắp xếp được DateTimeOffset (kể cả kiểu nullable
+                // như ReviewedAt): lưu dạng số để ORDER BY và so sánh chạy như SQL Server.
+                if (property.ClrType == typeof(DateTimeOffset) || property.ClrType == typeof(DateTimeOffset?))
                 {
                     property.SetValueConverter(new DateTimeOffsetToBinaryConverter());
                 }

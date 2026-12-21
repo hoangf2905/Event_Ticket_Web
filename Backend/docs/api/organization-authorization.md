@@ -28,6 +28,23 @@ Managing events also needs the `Organizer` role (BR13): customers apply with
 event without `organizationId` automatically creates a *personal*
 organization they own. See [events.md](events.md).
 
+### Organizer role on organization routes (BR12, BR13)
+
+Organization data belongs to Organizers. Every `/api/organizations` route
+except `GET /api/organizations/mine` uses the `Organizer` policy: view,
+update, members, roles, status and ownership transfer. A caller without the
+role gets `403` with code `ORGANIZER_REQUIRED` before any membership check.
+`GET /mine` stays open to every signed-in user and only lists their own
+active memberships. Each item has `isPersonal: true` for the caller's
+personal organization (the one created when their organizer application was
+approved).
+
+Only Organizer accounts can be an organization's `Owner` or `Manager`.
+Adding a member as Owner/Manager, changing a member's role to Manager, or
+transferring ownership to an account without the `Organizer` role returns
+`400 { "message" }`. `Staff` can be any active account; event check-in is
+unchanged.
+
 Migration `UpgradeExistingOrganizers` promoted every customer who was an
 active `Owner`/`Manager` before this rule to `Organizer`, with one
 `user.assign-role` audit entry each (actor: system).

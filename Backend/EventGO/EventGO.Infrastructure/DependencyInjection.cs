@@ -28,6 +28,7 @@ using EventGO.Application.Events;
 using EventGO.Application.Storage;
 using EventGO.Application.Tickets;
 using EventGO.Infrastructure.Authorization;
+using EventGO.Infrastructure.Email;
 using EventGO.Infrastructure.Events;
 using EventGO.Infrastructure.Storage;
 using EventGO.Infrastructure.Tickets;
@@ -276,6 +277,12 @@ public static class DependencyInjection
         services.AddOptions<ReservationOptions>()
             .Bind(configuration.GetSection(ReservationOptions.SectionName));
         services.AddHostedService<ReservationExpirationWorker>();
+        services.AddOptions<EmailOutboxOptions>()
+            .Bind(configuration.GetSection(EmailOutboxOptions.SectionName));
+        services.AddScoped<EmailOutbox>();
+        services.AddScoped<EmailOutboxProcessor>();
+        services.AddSingleton<IEmailTransport, SmtpEmailTransport>();
+        services.AddHostedService<EmailOutboxWorker>();
         services.AddHostedService<PlatformAdminBootstrapper>();
 
         return services;

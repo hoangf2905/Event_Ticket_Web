@@ -119,6 +119,8 @@ public sealed class SqlServerOrganizerUpgradeMigrationTests
                 Assert.Equal("{\"roles\":[\"Customer\"]}", log.BeforeJson);
                 Assert.Equal("{\"roles\":[\"Organizer\"]}", log.AfterJson);
                 Assert.Equal(UpgradeReason, log.Reason);
+                // BR15, NFR18: lưu thời gian theo UTC, không theo múi giờ máy chủ SQL.
+                Assert.Equal(TimeSpan.Zero, log.CreatedAt.Offset);
             });
 
             // Down: không hạ vai, chỉ bỏ các dòng nhật ký hệ thống và trả cột về NOT NULL.

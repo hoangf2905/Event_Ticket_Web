@@ -20,9 +20,10 @@ public class OrganizationsController : ControllerBase
         _organizationService = organizationService;
     }
 
-    // Chỉ tài khoản có vai trò hệ thống Organizer (do PlatformAdmin cấp)
-    // mới được tạo tổ chức. Các thao tác khác trong tổ chức vẫn dựa trên
-    // vai trò Owner/Manager/Staff, không cần Organizer.
+    // BR12, BR13: dữ liệu tổ chức là dữ liệu của Ban tổ chức (vai Organizer do
+    // Admin duyệt). Mọi thao tác xem/sửa tổ chức và thành viên cần vai Organizer,
+    // sau đó còn kiểm vai Owner/Manager/Staff trong tổ chức. Riêng GET mine mở cho
+    // mọi người dùng đã đăng nhập: chỉ liệt kê tổ chức của chính mình.
     [Authorize(Policy = AuthorizationPolicies.Organizer)]
     [HttpPost]
     public async Task<IActionResult> Create(
@@ -67,6 +68,7 @@ public class OrganizationsController : ControllerBase
         return Ok(response);
     }
 
+    [Authorize(Policy = AuthorizationPolicies.Organizer)]
     [HttpGet("{organizationId:guid}")]
     public async Task<IActionResult> GetById(
         Guid organizationId,
@@ -93,6 +95,7 @@ public class OrganizationsController : ControllerBase
         return Ok(organization);
     }
 
+    [Authorize(Policy = AuthorizationPolicies.Organizer)]
     [HttpPut("{organizationId:guid}")]
     public async Task<IActionResult> Update(
         Guid organizationId,
@@ -138,6 +141,7 @@ public class OrganizationsController : ControllerBase
         return Ok(result.Organization);
     }
 
+    [Authorize(Policy = AuthorizationPolicies.Organizer)]
     [HttpPost("{organizationId:guid}/members")]
     public async Task<IActionResult> AddMember(
         Guid organizationId,
@@ -163,6 +167,7 @@ public class OrganizationsController : ControllerBase
         return StatusCode(StatusCodes.Status201Created, result.Data);
     }
 
+    [Authorize(Policy = AuthorizationPolicies.Organizer)]
     [HttpGet("{organizationId:guid}/members")]
     public async Task<IActionResult> GetMembers(
         Guid organizationId,
@@ -186,6 +191,7 @@ public class OrganizationsController : ControllerBase
         return Ok(result.Data);
     }
 
+    [Authorize(Policy = AuthorizationPolicies.Organizer)]
     [HttpPut("{organizationId:guid}/members/{memberId:guid}/role")]
     public async Task<IActionResult> UpdateMemberRole(
         Guid organizationId,
@@ -210,6 +216,7 @@ public class OrganizationsController : ControllerBase
             : MemberErrorResponse(result.Error);
     }
 
+    [Authorize(Policy = AuthorizationPolicies.Organizer)]
     [HttpPut("{organizationId:guid}/members/{memberId:guid}/status")]
     public async Task<IActionResult> UpdateMemberStatus(
         Guid organizationId,
@@ -234,6 +241,7 @@ public class OrganizationsController : ControllerBase
             : MemberErrorResponse(result.Error);
     }
 
+    [Authorize(Policy = AuthorizationPolicies.Organizer)]
     [HttpPost("{organizationId:guid}/transfer-ownership")]
     public async Task<IActionResult> TransferOwnership(
         Guid organizationId,
@@ -302,6 +310,13 @@ public class OrganizationsController : ControllerBase
             {
                 message =
                     "Chỉ chuyển quyền Owner cho thành viên khác đang hoạt động."
+            }),
+
+            OrganizationMemberError.NotOrganizer => BadRequest(new
+            {
+                message =
+                    "Chỉ tài khoản Ban tổ chức đã được Admin duyệt mới làm Owner hoặc Manager " +
+                    "của tổ chức. Người này cần gửi yêu cầu làm Ban tổ chức trước."
             }),
 
             OrganizationMemberError.Conflict => Conflict(new
