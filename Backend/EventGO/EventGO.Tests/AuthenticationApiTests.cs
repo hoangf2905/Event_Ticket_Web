@@ -9,6 +9,7 @@ using EventGO.Domain.Entities;
 using EventGO.Domain.Enums;
 using EventGO.Infrastructure.Identity;
 using EventGO.Infrastructure.Persistence;
+using EventGO.Application.Organizers;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -482,6 +483,8 @@ internal sealed class AuthApiFactory(string? sqlServerConnection = null) : WebAp
 
     public CapturingPasswordResetEmailSender EmailSender { get; } = new();
 
+    public CapturingOrganizerApplicationNotifier OrganizerApplicationNotifier { get; } = new();
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
@@ -520,6 +523,9 @@ internal sealed class AuthApiFactory(string? sqlServerConnection = null) : WebAp
 
             services.RemoveAll<IPasswordResetEmailSender>();
             services.AddSingleton<IPasswordResetEmailSender>(EmailSender);
+
+            services.RemoveAll<IOrganizerApplicationNotifier>();
+            services.AddSingleton<IOrganizerApplicationNotifier>(OrganizerApplicationNotifier);
         });
     }
 
@@ -631,6 +637,21 @@ internal sealed class AuthApiFactory(string? sqlServerConnection = null) : WebAp
 
     private static string UniqueOrganizationEmail() =>
         $"organization-{Guid.NewGuid():N}@example.com";
+}
+
+internal sealed class CapturingOrganizerApplicationNotifier : IOrganizerApplicationNotifier
+{
+    private readonly ConcurrentQueue<OrganizerApplicationResponse> _notifications = new();
+
+    public IReadOnlyList<OrganizerApplicationResponse> Notifications => _notifications.ToList();
+
+    public Task NotifyResultAsync(
+        OrganizerApplicationResponse application,
+        CancellationToken cancellationToken = default)
+    {
+        _notifications.Enqueue(application);
+        return Task.CompletedTask;
+    }
 }
 
 internal sealed class CapturingPasswordResetEmailSender

@@ -3,7 +3,13 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using EventGO.Application.Auditing;
 using EventGO.Application.Authentication;
+using EventGO.Infrastructure.Identity;
+using EventGO.Infrastructure.Persistence;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace EventGO.Tests;
@@ -143,6 +149,302 @@ public sealed class OrganizerApplicationApiTests : IAsyncLifetime
         var mine = await ReadJsonAsync(
             await SendAsync(HttpMethod.Get, "/api/organizer-applications/mine", token));
         Assert.Empty(mine.EnumerateArray());
+    }
+
+    [Fact]
+    public async Task Non_admin_cannot_list_or_review()
+    {
+        var (customerToken, _, _) = await CreateUserAsync("applicant");
+        var applicationId = await SubmitAsync(customerToken);
+        var (organizerToken, _, _) = await CreateUserAsync("organizer", SystemRoles.Organizer);
+
+        foreach (var token in new[] { customerToken, organizerToken })
+        {
+            var list = await SendAsync(HttpMethod.Get, "/api/admin/organizer-applications", token);
+            Assert.Equal(HttpStatusCode.Forbidden, list.StatusCode);
+
+            var approve = await SendAsync(
+                HttpMethod.Post, $"/api/admin/organizer-applications/{applicationId}/approve", token, new { });
+            Assert.Equal(HttpStatusCode.Forbidden, approve.StatusCode);
+
+            var reject = await SendAsync(
+                HttpMethod.Post,
+                $"/api/admin/organizer-applications/{applicationId}/reject",
+                token,
+                new { note = "Không hợp lệ" });
+            Assert.Equal(HttpStatusCode.Forbidden, reject.StatusCode);
+        }
+
+        Assert.Equal("Pending", (await GetMineSingleAsync(customerToken)).GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task Admin_lists_pending_by_default_and_rejects_bad_status()
+    {
+        var (firstToken, _, _) = await CreateUserAsync("first");
+        var firstId = await SubmitAsync(firstToken);
+        var (secondToken, _, _) = await CreateUserAsync("second");
+        var secondId = await SubmitAsync(secondToken);
+        var (adminToken, _, _) = await CreateUserAsync("admin", SystemRoles.PlatformAdmin);
+
+        var approve = await SendAsync(
+            HttpMethod.Post, $"/api/admin/organizer-applications/{secondId}/approve", adminToken, new { });
+        Assert.Equal(HttpStatusCode.OK, approve.StatusCode);
+
+        var pending = await ReadJsonAsync(
+            await SendAsync(HttpMethod.Get, "/api/admin/organizer-applications", adminToken));
+        Assert.Equal(firstId, Assert.Single(pending.EnumerateArray()).GetProperty("id").GetGuid());
+
+        var approved = await ReadJsonAsync(
+            await SendAsync(HttpMethod.Get, "/api/admin/organizer-applications?status=approved", adminToken));
+        Assert.Equal(secondId, Assert.Single(approved.EnumerateArray()).GetProperty("id").GetGuid());
+
+        foreach (var bad in new[] { "bogus", "5", "1" })
+        {
+            var response = await SendAsync(
+                HttpMethod.Get, $"/api/admin/organizer-applications?status={bad}", adminToken);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        }
+
+        var missing = await SendAsync(
+            HttpMethod.Post, $"/api/admin/organizer-applications/{Guid.NewGuid()}/approve", adminToken, new { });
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+        Assert.Equal(
+            "ORGANIZER_APPLICATION_NOT_FOUND",
+            (await ReadJsonAsync(missing)).GetProperty("error").GetProperty("code").GetString());
+    }
+
+    [Fact]
+    public async Task Approve_grants_organizer_role_effective_after_refresh()
+    {
+        var (customerToken, customerId, customerEmail, refreshToken) = await CreateUserWithRefreshAsync("applicant");
+        var applicationId = await SubmitAsync(customerToken);
+        var (adminToken, adminId, _) = await CreateUserAsync("admin", SystemRoles.PlatformAdmin);
+
+        var beforeApproval = await SendAsync(
+            HttpMethod.Post, "/api/organizations", customerToken, OrganizationBody());
+        Assert.Equal(HttpStatusCode.Forbidden, beforeApproval.StatusCode);
+
+        var approve = await SendAsync(
+            HttpMethod.Post,
+            $"/api/admin/organizer-applications/{applicationId}/approve",
+            adminToken,
+            new { note = "  Hồ sơ đầy đủ  " });
+        Assert.Equal(HttpStatusCode.OK, approve.StatusCode);
+        var approved = await ReadJsonAsync(approve);
+        Assert.Equal("Approved", approved.GetProperty("status").GetString());
+        Assert.Equal("Hồ sơ đầy đủ", approved.GetProperty("reviewNote").GetString());
+        Assert.NotEqual(JsonValueKind.Null, approved.GetProperty("reviewedAt").ValueKind);
+
+        // UC22 bước 6: vai mới có hiệu lực từ lần làm mới token kế tiếp.
+        var refresh = await _client.PostAsJsonAsync("/api/auth/refresh-token", new { refreshToken });
+        Assert.Equal(HttpStatusCode.OK, refresh.StatusCode);
+        var newToken = (await ReadJsonAsync(refresh)).GetProperty("accessToken").GetString()!;
+
+        var createOrganization = await SendAsync(
+            HttpMethod.Post, "/api/organizations", newToken, OrganizationBody());
+        Assert.Equal(HttpStatusCode.Created, createOrganization.StatusCode);
+
+        var notification = Assert.Single(_factory.OrganizerApplicationNotifier.Notifications);
+        Assert.Equal(applicationId, notification.Id);
+        Assert.Equal("Approved", notification.Status);
+        Assert.Equal(customerEmail, notification.ApplicantEmail);
+
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var user = await userManager.FindByIdAsync(customerId.ToString());
+        Assert.Equal([SystemRoles.Organizer], await userManager.GetRolesAsync(user!));
+
+        var db = scope.ServiceProvider.GetRequiredService<EventGoDbContext>();
+        var log = Assert.Single(await db.AdminAuditLogs.ToListAsync());
+        Assert.Equal(AdminAuditActions.OrganizerApplicationApprove, log.Action);
+        Assert.Equal(AdminAuditTargets.OrganizerApplication, log.TargetType);
+        Assert.Equal(applicationId.ToString(), log.TargetId);
+        Assert.Equal(adminId, log.ActorUserId);
+        Assert.Contains("\"Pending\"", log.BeforeJson);
+        Assert.Contains("\"Customer\"", log.BeforeJson);
+        Assert.Contains("\"Approved\"", log.AfterJson);
+        Assert.Contains("\"Organizer\"", log.AfterJson);
+        Assert.DoesNotContain("\"Customer\"", log.AfterJson);
+    }
+
+    [Fact]
+    public async Task Reject_requires_note()
+    {
+        var (customerToken, _, _) = await CreateUserAsync("applicant");
+        var applicationId = await SubmitAsync(customerToken);
+        var (adminToken, _, _) = await CreateUserAsync("admin", SystemRoles.PlatformAdmin);
+
+        foreach (object body in new object[] { new { }, new { note = "   " } })
+        {
+            var reject = await SendAsync(
+                HttpMethod.Post, $"/api/admin/organizer-applications/{applicationId}/reject", adminToken, body);
+            Assert.Equal(HttpStatusCode.BadRequest, reject.StatusCode);
+            Assert.Equal(
+                "NOTE_REQUIRED",
+                (await ReadJsonAsync(reject)).GetProperty("error").GetProperty("code").GetString());
+        }
+
+        Assert.Equal("Pending", (await GetMineSingleAsync(customerToken)).GetProperty("status").GetString());
+        Assert.Empty(_factory.OrganizerApplicationNotifier.Notifications);
+    }
+
+    [Fact]
+    public async Task Rejected_user_sees_reason_and_can_submit_again()
+    {
+        var (customerToken, customerId, _) = await CreateUserAsync("applicant");
+        var applicationId = await SubmitAsync(customerToken);
+        var (adminToken, adminId, _) = await CreateUserAsync("admin", SystemRoles.PlatformAdmin);
+
+        var reject = await SendAsync(
+            HttpMethod.Post,
+            $"/api/admin/organizer-applications/{applicationId}/reject",
+            adminToken,
+            new { note = "Thiếu thông tin liên hệ của tổ chức" });
+        Assert.Equal(HttpStatusCode.OK, reject.StatusCode);
+        Assert.Equal("Rejected", (await ReadJsonAsync(reject)).GetProperty("status").GetString());
+
+        var mine = await GetMineSingleAsync(customerToken);
+        Assert.Equal("Rejected", mine.GetProperty("status").GetString());
+        Assert.Equal("Thiếu thông tin liên hệ của tổ chức", mine.GetProperty("reviewNote").GetString());
+
+        var notification = Assert.Single(_factory.OrganizerApplicationNotifier.Notifications);
+        Assert.Equal("Rejected", notification.Status);
+        Assert.Equal("Thiếu thông tin liên hệ của tổ chức", notification.ReviewNote);
+
+        var again = await SendAsync(HttpMethod.Post, "/api/organizer-applications", customerToken, ValidBody());
+        Assert.Equal(HttpStatusCode.Created, again.StatusCode);
+        var list = (await ReadJsonAsync(
+            await SendAsync(HttpMethod.Get, "/api/organizer-applications/mine", customerToken)))
+            .EnumerateArray().ToList();
+        Assert.Equal(2, list.Count);
+        Assert.Equal("Pending", list[0].GetProperty("status").GetString());
+        Assert.Equal("Rejected", list[1].GetProperty("status").GetString());
+
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var user = await userManager.FindByIdAsync(customerId.ToString());
+        Assert.Equal([SystemRoles.Customer], await userManager.GetRolesAsync(user!));
+
+        var db = scope.ServiceProvider.GetRequiredService<EventGoDbContext>();
+        var log = Assert.Single(await db.AdminAuditLogs.ToListAsync());
+        Assert.Equal(AdminAuditActions.OrganizerApplicationReject, log.Action);
+        Assert.Equal(adminId, log.ActorUserId);
+        Assert.Equal("Thiếu thông tin liên hệ của tổ chức", log.Reason);
+    }
+
+    [Fact]
+    public async Task Reviewing_twice_returns_409_already_reviewed()
+    {
+        var (customerToken, _, _) = await CreateUserAsync("applicant");
+        var applicationId = await SubmitAsync(customerToken);
+        var (adminToken, _, _) = await CreateUserAsync("admin", SystemRoles.PlatformAdmin);
+        var (otherAdminToken, _, _) = await CreateUserAsync("other-admin", SystemRoles.PlatformAdmin);
+
+        var first = await SendAsync(
+            HttpMethod.Post, $"/api/admin/organizer-applications/{applicationId}/approve", adminToken, new { });
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+
+        var approveAgain = await SendAsync(
+            HttpMethod.Post, $"/api/admin/organizer-applications/{applicationId}/approve", otherAdminToken, new { });
+        var rejectAfter = await SendAsync(
+            HttpMethod.Post,
+            $"/api/admin/organizer-applications/{applicationId}/reject",
+            otherAdminToken,
+            new { note = "Muộn" });
+
+        foreach (var response in new[] { approveAgain, rejectAfter })
+        {
+            Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+            var body = await ReadJsonAsync(response);
+            Assert.Equal(
+                "ORGANIZER_APPLICATION_ALREADY_REVIEWED",
+                body.GetProperty("error").GetProperty("code").GetString());
+            Assert.Equal("Yêu cầu đã được Admin khác xử lý.", body.GetProperty("message").GetString());
+        }
+
+        Assert.Equal("Approved", (await GetMineSingleAsync(customerToken)).GetProperty("status").GetString());
+        Assert.Single(_factory.OrganizerApplicationNotifier.Notifications);
+
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<EventGoDbContext>();
+        Assert.Equal(1, await db.AdminAuditLogs.CountAsync());
+    }
+
+    [Fact]
+    public async Task Approve_does_not_demote_platform_admin()
+    {
+        var (customerToken, customerId, _) = await CreateUserAsync("applicant");
+        var applicationId = await SubmitAsync(customerToken);
+        var (adminToken, _, _) = await CreateUserAsync("admin", SystemRoles.PlatformAdmin);
+
+        // Trong lúc chờ duyệt, người nộp được cấp vai Admin.
+        await using (var setupScope = _factory.Services.CreateAsyncScope())
+        {
+            var setupUsers = setupScope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var applicant = await setupUsers.FindByIdAsync(customerId.ToString());
+            Assert.True((await setupUsers.RemoveFromRoleAsync(applicant!, SystemRoles.Customer)).Succeeded);
+            Assert.True((await setupUsers.AddToRoleAsync(applicant!, SystemRoles.PlatformAdmin)).Succeeded);
+        }
+
+        var approve = await SendAsync(
+            HttpMethod.Post, $"/api/admin/organizer-applications/{applicationId}/approve", adminToken, new { });
+
+        Assert.Equal(HttpStatusCode.Conflict, approve.StatusCode);
+        Assert.Equal(
+            "ALREADY_ORGANIZER",
+            (await ReadJsonAsync(approve)).GetProperty("error").GetProperty("code").GetString());
+
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var user = await userManager.FindByIdAsync(customerId.ToString());
+        Assert.Equal([SystemRoles.PlatformAdmin], await userManager.GetRolesAsync(user!));
+
+        var db = scope.ServiceProvider.GetRequiredService<EventGoDbContext>();
+        var application = await db.OrganizerApplications.SingleAsync(x => x.Id == applicationId);
+        Assert.Equal(EventGO.Domain.Enums.OrganizerApplicationStatus.Pending, application.Status);
+        Assert.Equal(0, await db.AdminAuditLogs.CountAsync());
+        Assert.Empty(_factory.OrganizerApplicationNotifier.Notifications);
+    }
+
+    private static object OrganizationBody() => new
+    {
+        name = "CLB Âm nhạc HUCE",
+        description = "Tổ chức đêm nhạc sinh viên",
+        contactEmail = "clb@huce.edu.vn",
+        contactPhone = "0912345678",
+        address = "55 Giải Phóng, Hà Nội"
+    };
+
+    private async Task<Guid> SubmitAsync(string token)
+    {
+        var submit = await SendAsync(HttpMethod.Post, "/api/organizer-applications", token, ValidBody());
+        Assert.Equal(HttpStatusCode.Created, submit.StatusCode);
+        return (await ReadJsonAsync(submit)).GetProperty("id").GetGuid();
+    }
+
+    private async Task<JsonElement> GetMineSingleAsync(string token)
+    {
+        var mine = await ReadJsonAsync(
+            await SendAsync(HttpMethod.Get, "/api/organizer-applications/mine", token));
+        return Assert.Single(mine.EnumerateArray());
+    }
+
+    private async Task<(string Token, Guid UserId, string Email, string RefreshToken)> CreateUserWithRefreshAsync(
+        string prefix)
+    {
+        var email = $"{prefix}-{Guid.NewGuid():N}@example.com";
+        var user = await _factory.CreateUserAsync(email, ValidPassword);
+        var login = await _client.PostAsJsonAsync(
+            "/api/auth/login",
+            new { email, password = ValidPassword });
+        login.EnsureSuccessStatusCode();
+        var body = await ReadJsonAsync(login);
+        return (
+            body.GetProperty("accessToken").GetString()!,
+            user.Id,
+            email,
+            body.GetProperty("refreshToken").GetString()!);
     }
 
     private static object ValidBody() => new

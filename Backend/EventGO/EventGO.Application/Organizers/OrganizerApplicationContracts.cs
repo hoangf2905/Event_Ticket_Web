@@ -69,4 +69,22 @@ public interface IOrganizerApplicationService
     Task<List<OrganizerApplicationResponse>> GetMineAsync(
         Guid userId,
         CancellationToken cancellationToken = default);
+
+    /// <summary>Danh sách cho Admin. Chờ duyệt: gửi trước xếp trước.</summary>
+    Task<List<OrganizerApplicationResponse>> GetForReviewAsync(
+        OrganizerApplicationStatus status,
+        CancellationToken cancellationToken = default);
+
+    Task<OrganizerApplicationResult> ApproveAsync(
+        Guid applicationId,
+        Guid adminUserId,
+        string? note,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Lý do từ chối là bắt buộc (FR66).</summary>
+    Task<OrganizerApplicationResult> RejectAsync(
+        Guid applicationId,
+        Guid adminUserId,
+        string? note,
+        CancellationToken cancellationToken = default);
 }
