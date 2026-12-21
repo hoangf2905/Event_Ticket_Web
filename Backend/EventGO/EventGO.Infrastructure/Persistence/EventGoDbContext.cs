@@ -59,6 +59,9 @@ public class EventGoDbContext
 
     public DbSet<AdminAuditLog> AdminAuditLogs => Set<AdminAuditLog>();
 
+    public DbSet<OrganizerApplication> OrganizerApplications
+        => Set<OrganizerApplication>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);

@@ -15,6 +15,8 @@ using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using EventGO.Application.Organizations;
 using EventGO.Infrastructure.Organizations;
+using EventGO.Application.Organizers;
+using EventGO.Infrastructure.Organizers;
 using EventGO.Application.Orders;
 using EventGO.Application.Payments;
 using EventGO.Application.Reservations;
@@ -193,6 +195,7 @@ public static class DependencyInjection
         services.AddScoped<IAdminAuditLogQueryService, AdminAuditLogQueryService>();
         services.AddScoped<IOrganizationAuthorizer, OrganizationAuthorizer>();
         services.AddScoped<IOrganizationService, OrganizationService>();
+        services.AddScoped<IOrganizerApplicationService, OrganizerApplicationService>();
         services.AddScoped<IEventStaffService, EventStaffService>();
         services.AddScoped<IEventService, EventService>();
         services.AddScoped<IEventQueryService, EventQueryService>();
