@@ -212,6 +212,33 @@ internal sealed class CheckInTestKit(AuthApiFactory factory, HttpClient client)
             token,
             new { qrToken, gateName = "Cổng A" });
 
+    /// <summary>UC21 2A: nhập mã vé thủ công khi QR không đọc được.</summary>
+    public Task<HttpResponseMessage> ValidateByCodeAsync(string token, Guid eventId, string ticketCode) =>
+        SendAsync(
+            HttpMethod.Post,
+            $"/api/events/{eventId}/check-in/validate",
+            token,
+            new { ticketCode });
+
+    public Task<HttpResponseMessage> CheckInByCodeAsync(string token, Guid eventId, string ticketCode) =>
+        SendAsync(
+            HttpMethod.Post,
+            $"/api/events/{eventId}/check-in",
+            token,
+            new { ticketCode, gateName = "Cổng A" });
+
+    public Task<HttpResponseMessage> StatsAsync(string token, Guid eventId) =>
+        SendAsync(HttpMethod.Get, $"/api/events/{eventId}/check-in/stats", token);
+
+    public async Task UpdateEventAsync(Guid eventId, Action<Event> change)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<EventGoDbContext>();
+        var evt = await dbContext.Events.SingleAsync(x => x.Id == eventId);
+        change(evt);
+        await dbContext.SaveChangesAsync();
+    }
+
     public async Task<HttpResponseMessage> SendAsync(
         HttpMethod method,
         string path,

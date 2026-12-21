@@ -512,6 +512,8 @@ public sealed class EventService : IEventService
                 .Where(x => _dbContext.Reservations.Any(r => r.Id == x.ReservationId && r.EventId == eventId))
                 .ExecuteDeleteAsync(cancellationToken);
             await _dbContext.Reservations.Where(x => x.EventId == eventId).ExecuteDeleteAsync(cancellationToken);
+            // Lượt quét bất thường không có vé bán (vé giả) không giữ sự kiện lại.
+            await _dbContext.CheckInAnomalies.Where(x => x.EventId == eventId).ExecuteDeleteAsync(cancellationToken);
             await _dbContext.EventStaffAssignments.Where(x => x.EventId == eventId).ExecuteDeleteAsync(cancellationToken);
             await _dbContext.SavedEvents.Where(x => x.EventId == eventId).ExecuteDeleteAsync(cancellationToken);
             await _dbContext.EventImages.Where(x => x.EventId == eventId).ExecuteDeleteAsync(cancellationToken);

@@ -232,6 +232,12 @@ public static class DependencyInjection
                 "TicketQr:SigningKey phải là Base64 của ít nhất 32 byte.")
             .ValidateOnStart();
         services.AddSingleton<TicketQrTokens>();
+        services.AddOptions<CheckInOptions>()
+            .Bind(configuration.GetSection(CheckInOptions.SectionName))
+            .Validate(
+                options => options.OpensBeforeStart >= TimeSpan.Zero,
+                "CheckIn:OpensBeforeStart không được âm.")
+            .ValidateOnStart();
         services.AddScoped<ITicketService, TicketService>();
         services.AddScoped<IReservationService, ReservationService>();
         services.AddScoped<IReservationExpirationService, ReservationService>();

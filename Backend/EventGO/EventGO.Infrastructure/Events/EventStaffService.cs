@@ -1,10 +1,12 @@
 using EventGO.Application.Authentication;
 using EventGO.Application.Authorization;
 using EventGO.Application.Events;
+using EventGO.Application.Tickets;
 using EventGO.Domain.Entities;
 using EventGO.Domain.Enums;
 using EventGO.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace EventGO.Infrastructure.Events;
 
@@ -17,13 +19,16 @@ public sealed class EventStaffService : IEventStaffService
     private readonly IOrganizationAuthorizer _authorizer;
     private readonly IEventStaffNotifier _notifier;
     private readonly TimeProvider _timeProvider;
+    private readonly CheckInOptions _checkInOptions;
 
     public EventStaffService(
         EventGoDbContext dbContext,
         IOrganizationAuthorizer authorizer,
         IEventStaffNotifier notifier,
-        TimeProvider timeProvider)
+        TimeProvider timeProvider,
+        IOptions<CheckInOptions> checkInOptions)
     {
+        _checkInOptions = checkInOptions.Value;
         _dbContext = dbContext;
         _authorizer = authorizer;
         _notifier = notifier;
@@ -231,11 +236,19 @@ public sealed class EventStaffService : IEventStaffService
 
         // Lọc và sắp theo thời gian trong bộ nhớ: SQLite (test) không so sánh
         // được DateTimeOffset; danh sách phân công của một nhân viên nhỏ.
-        return rows
+        var events = rows
             .Where(x => x.EndsAt > now)
             .OrderBy(x => x.StartsAt)
             .ThenBy(x => x.EventId)
             .ToList();
+        foreach (var item in events)
+        {
+            var window = _checkInOptions.WindowFor(item.StartsAt, item.EndsAt);
+            item.CheckInOpensAt = window.OpensAt;
+            item.CheckInClosesAt = window.ClosesAt;
+        }
+
+        return events;
     }
 
     /// <summary>

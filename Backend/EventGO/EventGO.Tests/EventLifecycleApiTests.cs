@@ -554,6 +554,14 @@ public sealed class EventLifecycleApiTests : IAsyncLifetime
                 AssignedByUserId = org.OwnerId,
                 AssignedAt = DateTimeOffset.UtcNow
             });
+            // Lượt quét vé giả (FR46) không phải vé bán: không chặn xóa sự kiện.
+            db.CheckInAnomalies.Add(new CheckInAnomaly
+            {
+                EventId = eventId,
+                StaffUserId = staffUserId,
+                Kind = CheckInAnomalyKind.UnknownTicket,
+                OccurredAt = DateTimeOffset.UtcNow
+            });
             await db.SaveChangesAsync();
         }
 
@@ -567,6 +575,7 @@ public sealed class EventLifecycleApiTests : IAsyncLifetime
         Assert.False(await check.EventApprovalHistories.AnyAsync(x => x.EventId == eventId));
         Assert.False(await check.SavedEvents.AnyAsync(x => x.EventId == eventId));
         Assert.False(await check.EventStaffAssignments.AnyAsync(x => x.EventId == eventId));
+        Assert.False(await check.CheckInAnomalies.AnyAsync(x => x.EventId == eventId));
         Assert.Equal(HttpStatusCode.NotFound,
             (await SendAsync(HttpMethod.Delete, $"/api/events/{eventId}", org.OwnerToken)).StatusCode);
     }

@@ -70,6 +70,11 @@ public class CheckInEventResponse
     public string Status { get; set; } = string.Empty;
 
     public string? Note { get; set; }
+
+    // Khung giờ quét được vé (BR09, UC21 ngoại lệ 5).
+    public DateTimeOffset CheckInOpensAt { get; set; }
+
+    public DateTimeOffset CheckInClosesAt { get; set; }
 }
 
 public interface IEventStaffService

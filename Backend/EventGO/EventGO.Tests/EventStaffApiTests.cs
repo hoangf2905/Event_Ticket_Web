@@ -346,8 +346,12 @@ public sealed class EventStaffApiTests : IAsyncLifetime
         var first = items[0];
         Assert.Equal("Sự kiện trước", first.GetProperty("title").GetString());
         Assert.Equal("Nhà hát Lớn", first.GetProperty("venueName").GetString());
-        Assert.True(first.TryGetProperty("startsAt", out _));
-        Assert.True(first.TryGetProperty("endsAt", out _));
+        // Khung giờ check-in để nhân viên biết khi nào quét được (UC21 ngoại lệ 5).
+        var startsAt = first.GetProperty("startsAt").GetDateTimeOffset();
+        Assert.Equal(startsAt.AddHours(-2), first.GetProperty("checkInOpensAt").GetDateTimeOffset());
+        Assert.Equal(
+            first.GetProperty("endsAt").GetDateTimeOffset(),
+            first.GetProperty("checkInClosesAt").GetDateTimeOffset());
     }
 
     [Fact]

@@ -135,11 +135,12 @@ staff member the event name, time, venue and note through the email outbox.
 
 Events the caller is actively assigned to, from an active organization, that
 were approved, are not cancelled/completed and have not ended, ordered by start
-time:
+time, with the check-in window:
 
 ```json
 [{ "eventId": "…", "title": "…", "startsAt": "…", "endsAt": "…",
-   "venueName": "…", "address": "…", "status": 4, "note": "Cổng A" }]
+   "venueName": "…", "address": "…", "status": "Published", "note": "Cổng A",
+   "checkInOpensAt": "…", "checkInClosesAt": "…" }]
 ```
 
 Migration `StaffAssignmentByUser` moved existing assignments from
@@ -147,7 +148,7 @@ Migration `StaffAssignmentByUser` moved existing assignments from
 rows; its `Down` refuses (error 50001) when an assignment belongs to an account
 that is not a member of the event's organization.
 
-## Check-in
+## Check-in (UC21, BR09, FR43–FR47)
 
 Base route: `/api/events/{eventId}/check-in`. The caller must be an active
 `CheckInStaff` account holding an active assignment for **this** event, and
@@ -155,17 +156,54 @@ the event's organization must be active. Organizer accounts cannot scan.
 
 | Method | Path | Body |
 |---|---|---|
-| `POST` | `/validate` | `{ "qrToken": "..." }` |
-| `POST` | `/` | `{ "qrToken": "...", "gateName": "Gate A", "note": null }` |
+| `POST` | `/validate` | `{ "qrToken": "..." }` or `{ "ticketCode": "TKT-XXXX-XXXX-XXXX" }` |
+| `POST` | `/` | `{ "qrToken": "...", "gateName": "Gate A", "note": null }` (or `ticketCode`) |
+| `GET` | `/stats` | |
 
-| Case | Response | Code |
+Send exactly one of `qrToken` and `ticketCode`, otherwise `400`. The ticket
+code is the manual fallback when the QR cannot be read (UC21 2A); surrounding
+spaces and letter case are ignored. `validate` only looks the ticket up and
+records nothing; `POST /` is the scan at the gate.
+
+Check-in is open from `CheckIn:OpensBeforeStart` (default `02:00:00`) before
+`startsAt` until `endsAt`.
+
+| Case (in this order) | Response | Code |
 |---|---|---|
 | Not a `CheckInStaff` account, or no active assignment for the event | `403` | `CHECK_IN_NOT_ASSIGNED` |
-| QR unknown or belongs to another event | `404` | `TICKET_NOT_FOUND` |
-| Ticket already checked in (including concurrent scans) | `409` | `TICKET_ALREADY_CHECKED_IN` |
-| Ticket cancelled, order not `Paid` (refunded/cancelled), or event `Cancelled` | `422` | `TICKET_NOT_VALID` |
+| Outside the check-in window | `422` + `window: { opensAt, closesAt }` | `CHECK_IN_OUTSIDE_WINDOW` |
+| QR token or ticket code does not exist (fake) | `404` | `TICKET_NOT_FOUND` |
+| Ticket belongs to another event (no ticket details returned) | `422` | `TICKET_WRONG_EVENT` |
+| Ticket already checked in (including concurrent scans) | `409` + `ticket.checkedInAt` of the earlier check-in | `TICKET_ALREADY_CHECKED_IN` |
+| Ticket not usable | `422` + `reason` + `ticket` | `TICKET_NOT_VALID` |
 
-The customer email in the response is masked (`cu***@example.com`).
+`reason` is one of `TICKET_CANCELLED`, `ORDER_REFUNDED`, `ORDER_CANCELLED`,
+`ORDER_NOT_PAID`, `EVENT_CANCELLED`. Every error body has
+`{ "error": { "code" }, "message" }` with a Vietnamese message to show.
+
+A successful check-in returns the ticket with `status: "Used"` and
+`checkedInAt`; the check-in row stores the time and the staff assignment
+(FR44). The customer email is masked (`cu***@example.com`).
+
+### Anomalies (FR46, for UC25)
+
+Each refused `POST /` for a fake, wrong-event, reused or unusable ticket writes
+a `Warning` log and one `CheckInAnomalies` row: `EventId` (where it was
+scanned), `TicketId` (null when fake), `StaffUserId`, `Kind`
+(`1` UnknownTicket, `2` WrongEvent, `3` TicketReused, `4` TicketNotUsable),
+`Detail` (the `reason` code) and `OccurredAt`. Raw QR tokens are never stored.
+Deleting an event without sales also deletes its anomaly rows.
+
+### `GET /stats` (FR47)
+
+```json
+{ "eventId": "…", "checkedIn": 120, "sold": 450 }
+```
+
+`sold` counts tickets of `Paid` orders that are not cancelled; `checkedIn`
+counts check-ins of the event's tickets. Allowed: assigned staff, the
+organization's `Owner`/`Manager`, or a `PlatformAdmin`; otherwise
+`403 FORBIDDEN`.
 
 ## My tickets
 

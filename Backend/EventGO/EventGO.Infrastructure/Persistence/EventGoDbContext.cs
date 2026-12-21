@@ -55,6 +55,8 @@ public class EventGoDbContext
 
     public DbSet<CheckIn> CheckIns => Set<CheckIn>();
 
+    public DbSet<CheckInAnomaly> CheckInAnomalies => Set<CheckInAnomaly>();
+
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
 
     public DbSet<AdminAuditLog> AdminAuditLogs => Set<AdminAuditLog>();
