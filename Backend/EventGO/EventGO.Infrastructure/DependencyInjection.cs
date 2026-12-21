@@ -223,6 +223,7 @@ public static class DependencyInjection
             SqlServerReservationDatabaseOperations>();
         services.AddScoped<IOrderService, OrderService>();
         services.AddScoped<IPaymentCompletionService, PaymentCompletionService>();
+        services.AddScoped<ITicketEmailSender, SmtpTicketEmailSender>();
         services.AddMemoryCache();
         services
             .AddOptions<PaymentGateOptions>()
