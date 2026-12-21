@@ -46,7 +46,8 @@ public sealed class AccountAdministrationService
             PhoneNumber = user.PhoneNumber,
             SystemRoles = roles.Order(StringComparer.Ordinal).ToArray(),
             CreatedAt = user.CreatedAt,
-            IsActive = user.IsActive
+            IsActive = user.IsActive,
+            MustChangePassword = user.MustChangePassword
         };
     }
 
@@ -161,6 +162,106 @@ public sealed class AccountAdministrationService
         }
 
         return new(AccountAdministrationError.None, await MapUserAsync(user));
+    }
+
+    /// <summary>Vai được cấp bằng tài khoản do Admin tạo (BR13).</summary>
+    private static readonly string[] StaffAccountRoles =
+    [
+        SystemRoles.CheckInStaff,
+        SystemRoles.PlatformAdmin
+    ];
+
+    public async Task<CreateStaffAccountResult> CreateStaffAccountAsync(
+        Guid actorUserId,
+        CreateStaffAccountRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var role = StaffAccountRoles.FirstOrDefault(candidate => string.Equals(
+            candidate,
+            request.Role.Trim(),
+            StringComparison.OrdinalIgnoreCase));
+        if (role is null)
+        {
+            return new(AccountAdministrationError.InvalidRole);
+        }
+
+        var email = request.Email.Trim();
+        if (await _userManager.FindByEmailAsync(email) is not null)
+        {
+            return new(AccountAdministrationError.EmailExists);
+        }
+
+        var temporaryPassword = TemporaryPasswords.Generate();
+        var user = new ApplicationUser
+        {
+            UserName = email,
+            Email = email,
+            FullName = request.FullName.Trim(),
+            PhoneNumber = request.PhoneNumber.Trim(),
+            IsActive = true,
+            MustChangePassword = true
+        };
+
+        try
+        {
+            await using var transaction =
+                await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+
+            // Người gọi phải vẫn là Admin đang hoạt động (không tin claim trong JWT).
+            var guardError = await CheckAdminGuardsAsync(
+                actorUserId,
+                user.Id,
+                removesAdmin: false,
+                cancellationToken);
+            if (guardError != AccountAdministrationError.None)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                return new(guardError);
+            }
+
+            var createResult = await _userManager.CreateAsync(user, temporaryPassword);
+            if (!createResult.Succeeded)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                // Hai Admin tạo cùng email một lúc: Identity báo trùng.
+                return new(createResult.Errors.Any(error =>
+                        error.Code is "DuplicateEmail" or "DuplicateUserName")
+                    ? AccountAdministrationError.EmailExists
+                    : AccountAdministrationError.Conflict);
+            }
+
+            var roleResult = await _userManager.AddToRoleAsync(user, role);
+            if (!roleResult.Succeeded)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                return new(AccountAdministrationError.Conflict);
+            }
+
+            // NFR02, NFR05: không bao giờ ghi mật khẩu tạm vào nhật ký.
+            _auditLogger.Add(
+                actorUserId,
+                AdminAuditActions.UserCreate,
+                AdminAuditTargets.User,
+                user.Id.ToString(),
+                before: null,
+                after: new
+                {
+                    email,
+                    fullName = user.FullName,
+                    role,
+                    mustChangePassword = true
+                });
+            await _dbContext.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+        catch (DbUpdateException exception) when (exception.IsUniqueViolation())
+        {
+            _dbContext.ChangeTracker.Clear();
+            return new(AccountAdministrationError.EmailExists);
+        }
+
+        var created = await FindUserByEmailAsync(email, cancellationToken);
+        return new(AccountAdministrationError.None, created, temporaryPassword);
     }
 
     public async Task<AccountAdministrationResult> UpdateAccountStatusAsync(
@@ -306,7 +407,8 @@ public sealed class AccountAdministrationService
             Email = user.Email ?? string.Empty,
             PhoneNumber = user.PhoneNumber,
             SystemRoles = roles.Order(StringComparer.Ordinal).ToArray(),
-            CreatedAt = user.CreatedAt
+            CreatedAt = user.CreatedAt,
+            MustChangePassword = user.MustChangePassword
         };
     }
 

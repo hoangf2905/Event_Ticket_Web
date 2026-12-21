@@ -112,6 +112,9 @@ builder.Services.AddAuthorization(options =>
     options.AddPolicy(
         AuthorizationPolicies.Organizer,
         policy => policy.RequireRole(SystemRoles.Organizer));
+    options.AddPolicy(
+        AuthorizationPolicies.CheckInStaff,
+        policy => policy.RequireRole(SystemRoles.CheckInStaff));
 });
 // NFR16: 403 do policy có body giải thích lý do.
 builder.Services.AddSingleton<IAuthorizationMiddlewareResultHandler, ForbiddenResponseHandler>();
@@ -236,6 +239,8 @@ app.UseCors("Frontend");
 app.UseRateLimiter();
 
 app.UseAuthentication();
+// UC01 luồng 6C: chặn API khi tài khoản chưa đổi mật khẩu tạm.
+app.UseMiddleware<PasswordChangeRequiredMiddleware>();
 app.UseAuthorization();
 
 app.MapControllers();

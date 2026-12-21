@@ -87,9 +87,14 @@ Returns only public account data:
   "email": "user@example.com",
   "phoneNumber": "+84901234567",
   "systemRoles": ["Customer"],
-  "createdAt": "2026-09-20T00:00:00+00:00"
+  "createdAt": "2026-09-20T00:00:00+00:00",
+  "mustChangePassword": false
 }
 ```
+
+`mustChangePassword` is `true` for an account an admin created with a temporary
+password that has not been changed yet (see below). The login and refresh
+responses carry the same `user` object.
 
 Password hashes, security/concurrency stamps, lockout data, and internal
 tokens are never returned.
@@ -175,6 +180,61 @@ Looks up an account by email (case-insensitive) so an admin can get its `id`
 before assigning a role or changing status. Returns `UserResponse` plus
 `isActive`; `404` when no account matches, `400` for an invalid email.
 
+### `POST /api/platform-admin/users` (UC22 flow 4D, FR65)
+
+Creates a **Check-in staff** or **Admin** account. Customers register themselves
+and Organizers are approved from an application (BR13), so only these two roles
+are accepted.
+
+```json
+{
+  "fullName": "Nguyễn Văn Soát",
+  "email": "soatve@example.com",
+  "phoneNumber": "0912345678",
+  "role": "CheckInStaff"
+}
+```
+
+`role` is `CheckInStaff` or `PlatformAdmin` (case-insensitive). The phone must
+be `0` followed by 9–10 digits.
+
+`201`:
+
+```json
+{
+  "user": { "id": "…", "email": "soatve@example.com", "systemRoles": ["CheckInStaff"], "isActive": true, "mustChangePassword": true, "…": "…" },
+  "temporaryPassword": "kR7#pX2mQa9v"
+}
+```
+
+The temporary password is 12 random characters (upper case, lower case, digit
+and symbol). **This response is the only place it appears**: it is never
+logged, emailed or written to the audit log. The admin gives it to the person.
+The audit entry `user.create` stores `{ email, fullName, role, mustChangePassword }`.
+
+| Case | Status | Code |
+|---|---|---|
+| Other role | `400` | `INVALID_ROLE` |
+| Email already has an account | `409` | `EMAIL_EXISTS` |
+| Caller is no longer an active admin | `403` | `FORBIDDEN` |
+
+### Changing the temporary password (UC01 flow 6C)
+
+Until the user changes the temporary password, every API except the ones below
+returns `403 { "error": { "code": "PASSWORD_CHANGE_REQUIRED" }, "message" }`:
+
+- `POST /api/auth/change-password`
+- `GET /api/auth/me`
+- `POST /api/auth/logout`
+- `POST /api/auth/refresh-token`
+- public endpoints that work without a token (event list and so on)
+
+The flag is read from the database when the token is validated, so a token
+obtained with the refresh token is still blocked. Changing the password, or
+resetting it through the forgot-password email, clears the flag. Changing the
+password rotates the security stamp, so the user signs in again with the new
+password.
+
 ### `PUT /api/platform-admin/users/{userId}/system-role`
 
 ```json
@@ -183,7 +243,8 @@ before assigning a role or changing status. Returns `UserResponse` plus
 }
 ```
 
-Allowed values are `Customer`, `Organizer` and `PlatformAdmin` (case-insensitive).
+Allowed values are `Customer`, `Organizer`, `CheckInStaff` and `PlatformAdmin`
+(case-insensitive).
 A user holds exactly one system role; assigning a new one replaces the old one.
 A Platform Admin cannot
 change their own system role. A successful role change rotates the target
@@ -223,9 +284,13 @@ public endpoint must do the same.
 
 ## Role boundaries
 
-- System roles: `Customer`, `Organizer`, `PlatformAdmin` in `AspNetRoles` / `AspNetUserRoles`.
+- System roles: `Customer`, `Organizer`, `CheckInStaff`, `PlatformAdmin` in
+  `AspNetRoles` / `AspNetUserRoles` (BR12, one per account).
   `Organizer` is required to create an organization (seeded by migration
-  `20261016160000_SeedOrganizerRole`).
+  `20261016160000_SeedOrganizerRole`). `CheckInStaff` scans tickets for the
+  events it is assigned to (seeded by `20261221072800_SeedCheckInStaffRole`).
+  Check-in staff and admins cannot apply to become an Organizer
+  (`409 ALREADY_ORGANIZER`).
 - Organization roles: `Owner`, `Manager`, `Staff` in `OrganizationMembers`.
 
 Organization roles never produce a `PlatformAdmin` JWT claim and never grant

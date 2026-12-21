@@ -7,6 +7,9 @@ public static class SystemRoles
     // Ban tổ chức sự kiện: được tạo tổ chức. Do PlatformAdmin cấp.
     public const string Organizer = "Organizer";
 
+    // Nhân viên soát vé: tài khoản do Admin cấp (BR13), BTC phân công cho từng sự kiện.
+    public const string CheckInStaff = "CheckInStaff";
+
     public const string PlatformAdmin = "PlatformAdmin";
 
     public static readonly IReadOnlySet<string> All =
@@ -14,6 +17,7 @@ public static class SystemRoles
         {
             Customer,
             Organizer,
+            CheckInStaff,
             PlatformAdmin
         };
 }
@@ -23,4 +27,6 @@ public static class AuthorizationPolicies
     public const string PlatformAdmin = "PlatformAdmin";
 
     public const string Organizer = "Organizer";
+
+    public const string CheckInStaff = "CheckInStaff";
 }

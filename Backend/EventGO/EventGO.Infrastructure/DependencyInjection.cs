@@ -174,6 +174,17 @@ public static class DependencyInjection
                         {
                             context.Fail(
                                 "Tài khoản hoặc phiên đăng nhập không hợp lệ.");
+                            return;
+                        }
+
+                        // UC01 luồng 6C: cờ đọc từ database, không từ JWT, nên
+                        // token cấp lại bằng refresh token vẫn bị chặn đến khi đổi mật khẩu.
+                        if (user.MustChangePassword
+                            && context.Principal?.Identity is ClaimsIdentity identity)
+                        {
+                            identity.AddClaim(new Claim(
+                                AuthClaimTypes.PasswordChangeRequired,
+                                "true"));
                         }
                     }
                 };

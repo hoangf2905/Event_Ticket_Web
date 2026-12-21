@@ -34,6 +34,60 @@ public sealed class PlatformAdminUsersController : ControllerBase
             : Ok(user);
     }
 
+    /// <summary>
+    /// UC22 luồng 4D, FR65: tạo tài khoản Nhân viên check-in hoặc Admin.
+    /// Trả mật khẩu tạm một lần duy nhất; người dùng phải đổi ở lần đăng nhập đầu.
+    /// </summary>
+    [HttpPost]
+    [ProducesResponseType(typeof(CreateStaffAccountResponse), StatusCodes.Status201Created)]
+    public async Task<IActionResult> CreateStaffAccount(
+        [FromBody] CreateStaffAccountRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!TryGetCurrentUserId(out var actorUserId))
+        {
+            return Unauthorized();
+        }
+
+        var result = await _accountAdministration.CreateStaffAccountAsync(
+            actorUserId,
+            request,
+            cancellationToken);
+
+        return result.Error switch
+        {
+            AccountAdministrationError.None => StatusCode(
+                StatusCodes.Status201Created,
+                new CreateStaffAccountResponse
+                {
+                    User = result.User!,
+                    TemporaryPassword = result.TemporaryPassword!
+                }),
+            AccountAdministrationError.InvalidRole => BadRequest(new
+            {
+                error = new { code = "INVALID_ROLE" },
+                message = "Chỉ tạo được tài khoản Nhân viên check-in hoặc Admin."
+            }),
+            AccountAdministrationError.EmailExists => Conflict(new
+            {
+                error = new { code = "EMAIL_EXISTS" },
+                message = "Email này đã có tài khoản."
+            }),
+            AccountAdministrationError.ActorNotAuthorized => StatusCode(
+                StatusCodes.Status403Forbidden,
+                new
+                {
+                    error = new { code = "FORBIDDEN" },
+                    message = "Bạn không còn quyền quản trị hệ thống."
+                }),
+            _ => Conflict(new
+            {
+                error = new { code = "CONFLICT" },
+                message = "Không tạo được tài khoản. Vui lòng thử lại."
+            })
+        };
+    }
+
     [HttpPut("{userId:guid}/system-role")]
     public async Task<IActionResult> AssignSystemRole(
         Guid userId,
