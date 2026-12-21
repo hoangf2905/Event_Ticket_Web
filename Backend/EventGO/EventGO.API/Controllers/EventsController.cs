@@ -1,5 +1,6 @@
 using EventGO.API.Contracts;
 using EventGO.API.Extensions;
+using EventGO.Application.Authentication;
 using EventGO.Application.Events;
 using EventGO.Domain.Enums;
 using Microsoft.AspNetCore.Authorization;
@@ -47,6 +48,7 @@ public sealed class EventsController : ControllerBase
     }
 
     /// <summary>Sự kiện mình quản lý (Owner/Manager), kèm trạng thái duyệt.</summary>
+    [Authorize(Policy = AuthorizationPolicies.Organizer)]
     [HttpGet("mine")]
     [ProducesResponseType(typeof(List<ManagedEventResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -138,6 +140,7 @@ public sealed class EventsController : ControllerBase
     /// Tạo và gửi duyệt ngay. Bỏ trống organizationId: dùng tổ chức cá nhân
     /// (tự tạo ở lần đầu). Tạo nháp trong tổ chức: POST /api/organizations/{id}/events.
     /// </summary>
+    [Authorize(Policy = AuthorizationPolicies.Organizer)]
     [HttpPost]
     [ProducesResponseType(typeof(ManagedEventResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status400BadRequest, "application/json")]
@@ -163,6 +166,7 @@ public sealed class EventsController : ControllerBase
     /// Sửa sự kiện Draft/Rejected. ticketTypes = null giữ nguyên loại vé,
     /// mảng thì thay toàn bộ. Không đổi trạng thái.
     /// </summary>
+    [Authorize(Policy = AuthorizationPolicies.Organizer)]
     [HttpPut("{eventId:guid}")]
     [ProducesResponseType(typeof(ManagedEventResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status400BadRequest, "application/json")]
@@ -187,6 +191,7 @@ public sealed class EventsController : ControllerBase
     }
 
     /// <summary>Draft/Rejected → PendingApproval; PlatformAdmin được báo.</summary>
+    [Authorize(Policy = AuthorizationPolicies.Organizer)]
     [HttpPost("{eventId:guid}/submit")]
     [ProducesResponseType(typeof(ManagedEventResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status400BadRequest)]
@@ -198,6 +203,7 @@ public sealed class EventsController : ControllerBase
         RunAsync(userId => _eventService.SubmitAsync(eventId, userId, cancellationToken));
 
     /// <summary>Approved → Published: công khai và mở bán vé.</summary>
+    [Authorize(Policy = AuthorizationPolicies.Organizer)]
     [HttpPost("{eventId:guid}/publish")]
     [ProducesResponseType(typeof(ManagedEventResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status400BadRequest)]
@@ -213,6 +219,7 @@ public sealed class EventsController : ControllerBase
     /// EVENT_HAS_SALES (dùng Hủy sự kiện); đang có giữ chỗ/chờ thanh toán → 409
     /// EVENT_HAS_PENDING_ORDERS; sự kiện bị Admin ẩn → 409.
     /// </summary>
+    [Authorize(Policy = AuthorizationPolicies.Organizer)]
     [HttpDelete("{eventId:guid}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -233,6 +240,7 @@ public sealed class EventsController : ControllerBase
     }
 
     /// <summary>FR19: Published → Paused. Ẩn khỏi công khai, ngừng nhận đặt vé.</summary>
+    [Authorize(Policy = AuthorizationPolicies.Organizer)]
     [HttpPost("{eventId:guid}/pause")]
     [ProducesResponseType(typeof(ManagedEventResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -243,6 +251,7 @@ public sealed class EventsController : ControllerBase
         RunAsync(userId => _eventService.PauseAsync(eventId, userId, cancellationToken));
 
     /// <summary>FR19: Paused → Published. Công khai và mở bán lại.</summary>
+    [Authorize(Policy = AuthorizationPolicies.Organizer)]
     [HttpPost("{eventId:guid}/resume")]
     [ProducesResponseType(typeof(ManagedEventResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -256,6 +265,7 @@ public sealed class EventsController : ControllerBase
     /// Draft/Approved/Published/Paused → Cancelled. Bị chặn (409) khi đã có vé
     /// được giữ chỗ/bán vì chưa có chính sách hoàn tiền.
     /// </summary>
+    [Authorize(Policy = AuthorizationPolicies.Organizer)]
     [HttpPost("{eventId:guid}/cancel")]
     [ProducesResponseType(typeof(ManagedEventResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]

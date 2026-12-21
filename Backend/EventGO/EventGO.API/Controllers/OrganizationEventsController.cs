@@ -1,5 +1,6 @@
 using EventGO.API.Contracts;
 using EventGO.API.Extensions;
+using EventGO.Application.Authentication;
 using EventGO.Application.Events;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -12,7 +13,7 @@ namespace EventGO.API.Controllers;
 /// </summary>
 [ApiController]
 [ProducesErrorResponseType(typeof(void))]
-[Authorize]
+[Authorize(Policy = AuthorizationPolicies.Organizer)]
 [Route("api/organizations/{organizationId:guid}/events")]
 [ProducesResponseType(StatusCodes.Status401Unauthorized)]
 public sealed class OrganizationEventsController : ControllerBase

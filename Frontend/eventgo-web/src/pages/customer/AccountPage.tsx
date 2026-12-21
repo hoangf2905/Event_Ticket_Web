@@ -806,26 +806,29 @@ export const AccountPage = () => {
                 </div>
               </Link>
 
-              <Link
-                to="/organizer"
-                className="group p-4 rounded-xl bg-slate-950/40 border border-slate-800/80 hover:border-emerald-500/40 hover:bg-slate-800/40 transition-all flex flex-col justify-between"
-              >
-                <div>
-                  <div className="w-9 h-9 rounded-lg bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400 mb-3 group-hover:scale-105 transition-transform">
-                    <Briefcase className="w-4 h-4" />
+              {/* BR13: chỉ Ban tổ chức đã được duyệt mới vào kênh BTC. */}
+              {user.role === "Organizer" && (
+                <Link
+                  to="/organizer"
+                  className="group p-4 rounded-xl bg-slate-950/40 border border-slate-800/80 hover:border-emerald-500/40 hover:bg-slate-800/40 transition-all flex flex-col justify-between"
+                >
+                  <div>
+                    <div className="w-9 h-9 rounded-lg bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400 mb-3 group-hover:scale-105 transition-transform">
+                      <Briefcase className="w-4 h-4" />
+                    </div>
+                    <h4 className="font-semibold text-white text-sm group-hover:text-emerald-400 transition-colors">
+                      Kênh Ban tổ chức
+                    </h4>
+                    <p className="text-xs text-slate-400 mt-1 leading-relaxed">
+                      Tạo sự kiện mới, thiết lập loại vé và quản lý lượt quét check-in.
+                    </p>
                   </div>
-                  <h4 className="font-semibold text-white text-sm group-hover:text-emerald-400 transition-colors">
-                    Kênh Ban tổ chức
-                  </h4>
-                  <p className="text-xs text-slate-400 mt-1 leading-relaxed">
-                    Tạo sự kiện mới, thiết lập loại vé và quản lý lượt quét check-in.
-                  </p>
-                </div>
-                <div className="flex items-center gap-1 text-xs font-medium text-emerald-400 mt-4">
-                  <span>Truy cập kênh BTC</span>
-                  <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
-                </div>
-              </Link>
+                  <div className="flex items-center gap-1 text-xs font-medium text-emerald-400 mt-4">
+                    <span>Truy cập kênh BTC</span>
+                    <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
+                  </div>
+                </Link>
+              )}
 
               <Link
                 to="/"

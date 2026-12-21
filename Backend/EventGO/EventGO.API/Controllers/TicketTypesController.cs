@@ -1,4 +1,5 @@
 using EventGO.API.Extensions;
+using EventGO.Application.Authentication;
 using EventGO.Application.TicketTypes;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -8,7 +9,7 @@ namespace EventGO.API.Controllers;
 [ApiController]
 public sealed class TicketTypesController(ITicketTypeService service) : ControllerBase
 {
-    [Authorize, HttpPost("api/events/{eventId:guid}/ticket-types")]
+    [Authorize(Policy = AuthorizationPolicies.Organizer), HttpPost("api/events/{eventId:guid}/ticket-types")]
     [ProducesResponseType(typeof(ManagedTicketTypeResponse), StatusCodes.Status201Created)]
     public async Task<IActionResult> Create(Guid eventId, SaveTicketTypeRequest request, CancellationToken ct)
     {
@@ -25,7 +26,7 @@ public sealed class TicketTypesController(ITicketTypeService service) : Controll
         return result.Error == TicketTypeError.None ? Ok(result.Data) : Error(result.Error);
     }
 
-    [Authorize, HttpPut("api/ticket-types/{ticketTypeId:guid}")]
+    [Authorize(Policy = AuthorizationPolicies.Organizer), HttpPut("api/ticket-types/{ticketTypeId:guid}")]
     [ProducesResponseType(typeof(ManagedTicketTypeResponse), StatusCodes.Status200OK)]
     public async Task<IActionResult> Update(Guid ticketTypeId, SaveTicketTypeRequest request, CancellationToken ct)
     {
@@ -34,7 +35,7 @@ public sealed class TicketTypesController(ITicketTypeService service) : Controll
         return result.Error == TicketTypeError.None ? Ok(result.Data) : Error(result.Error);
     }
 
-    [Authorize, HttpPatch("api/ticket-types/{ticketTypeId:guid}/status")]
+    [Authorize(Policy = AuthorizationPolicies.Organizer), HttpPatch("api/ticket-types/{ticketTypeId:guid}/status")]
     [ProducesResponseType(typeof(ManagedTicketTypeResponse), StatusCodes.Status200OK)]
     public async Task<IActionResult> SetStatus(Guid ticketTypeId, UpdateTicketTypeStatusRequest request, CancellationToken ct)
     {

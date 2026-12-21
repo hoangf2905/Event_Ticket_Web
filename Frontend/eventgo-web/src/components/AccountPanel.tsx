@@ -4,11 +4,13 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { api, ApiError, setAccessToken, setRefreshToken } from "../services/api";
 import { useAuthStore } from "../stores/useAuthStore";
 import { loginSchema, type LoginFormValues } from "../schemas/authSchemas";
+import { roleFromSystemRoles } from "../lib/roles";
 
 type UserResponse = {
   id: string;
   fullName: string;
   email: string;
+  systemRoles?: string[];
   createdAt: string;
 };
 
@@ -167,7 +169,7 @@ export default function AccountPanel({
           id: currentUser.id,
           email: currentUser.email,
           fullName: currentUser.fullName,
-          role: "Customer",
+          role: roleFromSystemRoles(currentUser.systemRoles),
         },
         auth.accessToken,
         auth.refreshToken

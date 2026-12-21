@@ -59,8 +59,9 @@ export const AppRoutes = () => {
       <Route path="/reset-password" element={<ResetPasswordPage />} />
       <Route path="/unauthorized" element={<UnauthorizedPage />} />
 
-      {/* 3. ORGANIZER ROUTES (Cho phép Customer, Organizer & Admin) */}
-      <Route element={<RoleProtectedRoute allowedRoles={["Customer", "Organizer", "Admin"]} />}>
+      {/* 3. ORGANIZER ROUTES: chỉ Ban tổ chức đã được Admin duyệt (BR13, UC14).
+          Khách hàng đăng ký làm BTC ở trang tài khoản (FR10). */}
+      <Route element={<RoleProtectedRoute allowedRoles={["Organizer"]} />}>
         <Route path="/organizer" element={<OrganizerLayout />}>
           <Route index element={<OrganizerDashboardPage />} />
           <Route path="events" element={<EventListPage />} />

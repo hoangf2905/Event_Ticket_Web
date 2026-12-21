@@ -7,6 +7,7 @@ import { useAuthStore } from "../../stores/useAuthStore";
 import { api, ApiError, setAccessToken, setRefreshToken } from "../../services/api";
 import { loginSchema, type LoginFormValues } from "../../schemas/authSchemas";
 import { UserRole } from "../../types";
+import { roleFromSystemRoles } from "../../lib/roles";
 
 type BackendAuthResponse = {
   accessToken: string;
@@ -21,12 +22,6 @@ type BackendAuthResponse = {
     phoneNumber?: string;
     systemRoles?: string[];
   };
-};
-
-type OrganizationResponse = {
-  id: string;
-  name: string;
-  myRole: string;
 };
 
 export const LoginPage = () => {
@@ -72,23 +67,8 @@ export const LoginPage = () => {
         setRefreshToken(auth.refreshToken);
       }
 
-      // Xác định quyền thực tế của người dùng từ hệ thống
-      let determinedRole: UserRole = "Customer";
-
-      if (auth.user.systemRoles?.includes("PlatformAdmin")) {
-        determinedRole = "Admin";
-      } else {
-        // Kiểm tra xem người dùng có thuộc tổ chức ban tổ chức nào không
-        try {
-          const orgs = await api<OrganizationResponse[]>("/organizations/mine");
-          if (orgs && orgs.length > 0) {
-            determinedRole = "Organizer";
-          }
-        } catch {
-          // Mặc định là Customer nếu không lấy được thông tin tổ chức
-          determinedRole = "Customer";
-        }
-      }
+      // BR13: vai lấy từ vai hệ thống, không suy ra từ việc là thành viên tổ chức.
+      const determinedRole: UserRole = roleFromSystemRoles(auth.user.systemRoles);
 
       login(
         {

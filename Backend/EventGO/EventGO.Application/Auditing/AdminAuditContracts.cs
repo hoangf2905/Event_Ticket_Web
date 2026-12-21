@@ -85,9 +85,10 @@ public sealed class AdminAuditLogQuery : IValidatableObject
     }
 }
 
+/// <summary>Thao tác của hệ thống: ActorUserId null, ActorName "Hệ thống", ActorEmail rỗng.</summary>
 public sealed record AdminAuditLogResponse(
     Guid Id,
-    Guid ActorUserId,
+    Guid? ActorUserId,
     string ActorEmail,
     string ActorName,
     string Action,

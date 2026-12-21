@@ -154,9 +154,10 @@ public sealed class EventLifecycleApiTests : IAsyncLifetime
         Assert.NotEqual(JsonValueKind.Null, approvedBody.GetProperty("publishedAt").ValueKind);
 
         // Staff không gọi được xuất bản; Owner gọi lại thì sai trạng thái.
-        await AssertMessageAsync(
-            await SendAsync(HttpMethod.Post, $"/api/events/{eventId}/publish", org.StaffToken),
-            HttpStatusCode.Forbidden);
+        // BR13: Staff chưa là Ban tổ chức nên bị chặn ngay ở policy.
+        Assert.Equal(
+            HttpStatusCode.Forbidden,
+            (await SendAsync(HttpMethod.Post, $"/api/events/{eventId}/publish", org.StaffToken)).StatusCode);
         await AssertMessageAsync(
             await SendAsync(HttpMethod.Post, $"/api/events/{eventId}/publish", org.OwnerToken),
             HttpStatusCode.Conflict);
@@ -269,15 +270,15 @@ public sealed class EventLifecycleApiTests : IAsyncLifetime
     {
         var org = await CreateOrganizationAsync();
         var eventId = await SeedEventAsync(org.Id, org.OwnerId, "Đang bán", EventStatus.Published);
-        var (outsiderToken, _) = await CreateUserAsync("outsider");
+        var (outsiderToken, _) = await CreateUserAsync("outsider", SystemRoles.Organizer);
 
-        // Cùng cách trả lỗi với /cancel: người ngoài 404, Staff 403.
+        // Cùng cách trả lỗi với /cancel: BTC khác 404, Staff (chưa là BTC, BR13) 403.
         Assert.Equal(
             (await SendAsync(HttpMethod.Post, $"/api/events/{eventId}/cancel", outsiderToken)).StatusCode,
             (await SendAsync(HttpMethod.Post, $"/api/events/{eventId}/pause", outsiderToken)).StatusCode);
-        await AssertMessageAsync(
-            await SendAsync(HttpMethod.Post, $"/api/events/{eventId}/pause", org.StaffToken),
-            HttpStatusCode.Forbidden);
+        Assert.Equal(
+            HttpStatusCode.Forbidden,
+            (await SendAsync(HttpMethod.Post, $"/api/events/{eventId}/pause", org.StaffToken)).StatusCode);
 
         await using var scope = _factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<EventGoDbContext>();
@@ -671,11 +672,12 @@ public sealed class EventLifecycleApiTests : IAsyncLifetime
     {
         var org = await CreateOrganizationAsync();
         var eventId = await CreateDraftAsync(org);
-        var (outsiderToken, _) = await CreateUserAsync("outsider");
+        var (outsiderToken, _) = await CreateUserAsync("outsider", SystemRoles.Organizer);
 
-        await AssertMessageAsync(
-            await SendAsync(HttpMethod.Delete, $"/api/events/{eventId}", org.StaffToken),
-            HttpStatusCode.Forbidden);
+        // BR13: Staff chưa là Ban tổ chức nên bị chặn ngay ở policy.
+        Assert.Equal(
+            HttpStatusCode.Forbidden,
+            (await SendAsync(HttpMethod.Delete, $"/api/events/{eventId}", org.StaffToken)).StatusCode);
         await AssertMessageAsync(
             await SendAsync(HttpMethod.Delete, $"/api/events/{eventId}", outsiderToken),
             HttpStatusCode.NotFound);
@@ -865,7 +867,7 @@ public sealed class EventLifecycleApiTests : IAsyncLifetime
         var org = await CreateOrganizationAsync();
         var other = await CreateOrganizationAsync();
         var eventId = await CreateDraftAsync(org);
-        var (outsiderToken, _) = await CreateUserAsync("outsider");
+        var (outsiderToken, _) = await CreateUserAsync("outsider", SystemRoles.Organizer);
 
         // Người ngoài: 404 (không lộ tổ chức/sự kiện), Staff: 403.
         foreach (var token in new[] { outsiderToken, other.OwnerToken })
@@ -884,15 +886,18 @@ public sealed class EventLifecycleApiTests : IAsyncLifetime
                 HttpStatusCode.NotFound);
         }
 
-        await AssertMessageAsync(
-            await SendAsync(HttpMethod.Post, $"/api/organizations/{org.Id}/events", org.StaffToken, EventBody("Mạo danh")),
-            HttpStatusCode.Forbidden);
-        await AssertMessageAsync(
-            await SendAsync(HttpMethod.Get, $"/api/organizations/{org.Id}/events", org.StaffToken),
-            HttpStatusCode.Forbidden);
-        await AssertMessageAsync(
-            await SendAsync(HttpMethod.Put, $"/api/events/{eventId}", org.StaffToken, EventBody("Mạo danh")),
-            HttpStatusCode.Forbidden);
+        // BR13: Staff chưa là Ban tổ chức nên bị chặn ngay ở policy.
+        Assert.Equal(
+            HttpStatusCode.Forbidden,
+            (await SendAsync(HttpMethod.Post, $"/api/organizations/{org.Id}/events", org.StaffToken, EventBody("Mạo danh"))).StatusCode);
+        // BR13: Staff chưa là Ban tổ chức nên bị chặn ngay ở policy.
+        Assert.Equal(
+            HttpStatusCode.Forbidden,
+            (await SendAsync(HttpMethod.Get, $"/api/organizations/{org.Id}/events", org.StaffToken)).StatusCode);
+        // BR13: Staff chưa là Ban tổ chức nên bị chặn ngay ở policy.
+        Assert.Equal(
+            HttpStatusCode.Forbidden,
+            (await SendAsync(HttpMethod.Put, $"/api/events/{eventId}", org.StaffToken, EventBody("Mạo danh"))).StatusCode);
 
         // Không đăng nhập: 401 body rỗng.
         var anonymous = await _client.GetAsync($"/api/organizations/{org.Id}/events");
@@ -1079,7 +1084,8 @@ public sealed class EventLifecycleApiTests : IAsyncLifetime
             address = "HCM"
         }))).GetProperty("id").GetGuid();
 
-        var (managerToken, managerEmail) = await CreateUserAsync("manager");
+        // BR13: Manager quản lý sự kiện nên phải có vai Ban tổ chức. Staff (soát vé) vẫn là Khách hàng.
+        var (managerToken, managerEmail) = await CreateUserAsync("manager", SystemRoles.Organizer);
         var (staffToken, staffEmail) = await CreateUserAsync("staff");
         foreach (var (email, role) in new[] { (managerEmail, 2), (staffEmail, 3) })
         {

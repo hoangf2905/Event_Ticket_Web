@@ -261,7 +261,8 @@ export interface AdminUserResponse {
 /** Một dòng nhật ký thao tác quản trị (GET /api/admin/audit-logs) */
 export interface AdminAuditLogItem {
   id: string;
-  actorUserId: string;
+  /** null: thao tác do hệ thống thực hiện, actorName là "Hệ thống" */
+  actorUserId: string | null;
   actorEmail: string;
   actorName: string;
   /** Ví dụ: event.approve, user.assign-role, category.create */

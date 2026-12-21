@@ -108,8 +108,8 @@ Policies:
 | `POST` | `/api/admin/events/{eventId}/approve` | PlatformAdmin | `PendingApproval` → `Published`; optional `{ "note": "..." }`; `400` if no active ticket type or the event has ended |
 | `POST` | `/api/admin/events/{eventId}/reject` | PlatformAdmin | `PendingApproval` → `Rejected`; `{ "note": "reason" }` required |
 | `POST` | `/api/admin/events/{eventId}/hide` | PlatformAdmin | `Published`/`Paused` → `Hidden`; `{ "note": "reason" }` required; returns `{ event, paidOrderCount }` |
-| `POST` | `/api/events` | signed in | Create and submit in one step (see below) |
-| `GET` | `/api/events/mine` | signed in | Events of every org where caller is Owner/Manager |
+| `POST` | `/api/events` | Organizer | Create and submit in one step (see below) |
+| `GET` | `/api/events/mine` | Organizer | Events of every org where caller is Owner/Manager |
 
 `/api/platform-admin/events/...` still answers the same admin routes. It
 is an alias kept for clients built before `/api/admin/events`; new code should
@@ -118,10 +118,18 @@ use `/api/admin`.
 `?status=` takes a status name (case-insensitive, numbers not accepted).
 Anything else returns `400 { message, errors }`.
 
+**BR13: every organizer route above (create, edit, submit, publish, pause,
+resume, delete, cancel, `mine`, ticket types, staff assignment) also needs the
+`Organizer` system role.** Without it the call gets `403` with an empty body,
+before any organization check, even for an `Owner`/`Manager` member. A
+customer becomes an Organizer by applying (`POST /api/organizer-applications`)
+and being approved by an admin. Public reads, saved events and check-in are
+unchanged.
+
 ### Quick create: `POST /api/events`
 
-This route serves the "any user can create an event" flow. It creates the
-event and submits it right away (history: `Draft → PendingApproval`).
+This route serves the quick "create my event" flow for Organizers. It creates
+the event and submits it right away (history: `Draft → PendingApproval`).
 
 - Without `organizationId`, the event goes to the caller's **personal
   organization**, created on the first event and named after `organizerName`

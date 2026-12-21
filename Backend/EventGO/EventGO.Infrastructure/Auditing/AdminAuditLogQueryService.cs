@@ -6,6 +6,9 @@ namespace EventGO.Infrastructure.Auditing;
 
 public sealed class AdminAuditLogQueryService : IAdminAuditLogQueryService
 {
+    /// <summary>Tên hiển thị của thao tác không có Admin thực hiện.</summary>
+    public const string SystemActorName = "Hệ thống";
+
     private readonly EventGoDbContext _dbContext;
 
     public AdminAuditLogQueryService(EventGoDbContext dbContext)
@@ -78,13 +81,14 @@ public sealed class AdminAuditLogQueryService : IAdminAuditLogQueryService
         return
             from log in logs
             join user in _dbContext.Users.AsNoTracking()
-                on log.ActorUserId equals user.Id
+                on log.ActorUserId equals user.Id into actors
+            from user in actors.DefaultIfEmpty()
             orderby log.CreatedAt descending, log.Id descending
             select new AdminAuditLogResponse(
                 log.Id,
                 log.ActorUserId,
-                user.Email ?? string.Empty,
-                user.FullName,
+                user == null ? string.Empty : user.Email ?? string.Empty,
+                user == null ? SystemActorName : user.FullName,
                 log.Action,
                 log.TargetType,
                 log.TargetId,

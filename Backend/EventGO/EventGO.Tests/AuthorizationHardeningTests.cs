@@ -103,8 +103,10 @@ public sealed class AuthorizationHardeningTests : IAsyncLifetime
             HttpStatusCode.Forbidden,
             (await ValidateAsync(org.StaffToken, eventA, qrToken)).StatusCode);
 
-        // Người ngoài tổ chức không thấy sự kiện.
-        var outsiderToken = await CreateUserAndLoginAsync("outsider");
+        // Ban tổ chức ngoài tổ chức không thấy sự kiện.
+        var outsiderEmail = $"outsider-{Guid.NewGuid():N}@example.com";
+        await _factory.CreateUserAsync(outsiderEmail, ValidPassword, role: SystemRoles.Organizer);
+        var outsiderToken = await LoginAsync(outsiderEmail);
         Assert.Equal(
             HttpStatusCode.NotFound,
             (await SendAsync(HttpMethod.Get, $"/api/events/{eventA}/staff", outsiderToken)).StatusCode);

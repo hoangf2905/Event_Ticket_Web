@@ -23,9 +23,14 @@ only blocks creating *new* organizations; existing memberships are untouched.
 Buying tickets only needs an authenticated account, so Organizers can still
 book.
 
-Regular users do not need `Organizer` to run events: their first event
-automatically creates a *personal* organization they own. See
-[events.md](events.md).
+Managing events also needs the `Organizer` role (BR13): customers apply with
+`POST /api/organizer-applications` and an admin approves. An Organizer's first
+event without `organizationId` automatically creates a *personal*
+organization they own. See [events.md](events.md).
+
+Migration `UpgradeExistingOrganizers` promoted every customer who was an
+active `Owner`/`Manager` before this rule to `Organizer`, with one
+`user.assign-role` audit entry each (actor: system).
 
 ## Permission matrix
 

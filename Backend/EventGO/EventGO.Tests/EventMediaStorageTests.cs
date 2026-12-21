@@ -311,7 +311,7 @@ public sealed class EventMediaStorageTests : IAsyncLifetime
     private async Task<string> CreateUserAndLoginAsync(string prefix)
     {
         var email = $"{prefix}-{Guid.NewGuid():N}@example.com";
-        await _baseFactory.CreateUserAsync(email, ValidPassword, role: SystemRoles.Customer);
+        await _baseFactory.CreateUserAsync(email, ValidPassword, role: SystemRoles.Organizer);
         var login = await _client.PostAsJsonAsync("/api/auth/login", new { email, password = ValidPassword });
         login.EnsureSuccessStatusCode();
         return (await login.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("accessToken").GetString()!;
