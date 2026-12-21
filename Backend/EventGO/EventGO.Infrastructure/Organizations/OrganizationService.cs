@@ -381,20 +381,9 @@ public class OrganizationService : IOrganizationService
             return new(null, error);
         }
 
+        // Phân công soát vé gắn với tài khoản Nhân viên check-in, không với
+        // thành viên tổ chức (UC20), nên khóa thành viên không đụng tới phân công.
         target.IsActive = request.IsActive;
-
-        if (!request.IsActive)
-        {
-            // Thành viên bị khóa không còn được soát vé ở sự kiện nào.
-            var assignments = await _dbContext.EventStaffAssignments
-                .Where(x => x.OrganizationMemberId == target.Id && x.IsActive)
-                .ToListAsync(cancellationToken);
-
-            foreach (var assignment in assignments)
-            {
-                assignment.IsActive = false;
-            }
-        }
 
         await _dbContext.SaveChangesAsync(cancellationToken);
 

@@ -2,6 +2,7 @@ import { Routes, Route, Navigate } from "react-router-dom";
 import { CustomerLayout } from "../layouts/CustomerLayout/CustomerLayout";
 import { OrganizerLayout } from "../layouts/OrganizerLayout/OrganizerLayout";
 import { AdminLayout } from "../layouts/AdminLayout/AdminLayout";
+import { StaffLayout } from "../layouts/StaffLayout/StaffLayout";
 import { RoleProtectedRoute } from "./RoleProtectedRoute";
 
 // Customer Pages
@@ -16,7 +17,10 @@ import { AccountPage } from "../pages/customer/AccountPage";
 import { OrganizerDashboardPage } from "../pages/organizer/DashboardPage";
 import { EventListPage } from "../pages/organizer/EventListPage";
 import { CreateEventPage } from "../pages/organizer/CreateEventPage";
-import { CheckInScannerPage } from "../pages/organizer/CheckInScannerPage";
+import { EventStaffPage } from "../pages/organizer/EventStaffPage";
+
+// Check-in Staff Pages
+import { CheckInScannerPage } from "../pages/staff/CheckInScannerPage";
 
 // Admin Pages
 import { AdminDashboardPage } from "../pages/admin/DashboardPage";
@@ -32,6 +36,7 @@ import { RegisterPage } from "../pages/auth/RegisterPage";
 import { ForgotPasswordPage } from "../pages/auth/ForgotPasswordPage";
 import { ResetPasswordPage } from "../pages/auth/ResetPasswordPage";
 import { UnauthorizedPage } from "../pages/auth/UnauthorizedPage";
+import { ForceChangePasswordPage } from "../pages/auth/ForceChangePasswordPage";
 
 export const AppRoutes = () => {
   return (
@@ -60,6 +65,11 @@ export const AppRoutes = () => {
       <Route path="/reset-password" element={<ResetPasswordPage />} />
       <Route path="/unauthorized" element={<UnauthorizedPage />} />
 
+      {/* UC01 luồng 6C: đổi mật khẩu tạm do Admin cấp, cho mọi tài khoản đã đăng nhập. */}
+      <Route element={<RoleProtectedRoute />}>
+        <Route path="/change-password" element={<ForceChangePasswordPage />} />
+      </Route>
+
       {/* 3. ORGANIZER ROUTES: chỉ Ban tổ chức đã được Admin duyệt (BR13, UC14).
           Khách hàng đăng ký làm BTC ở trang tài khoản (FR10). */}
       <Route element={<RoleProtectedRoute allowedRoles={["Organizer"]} />}>
@@ -67,7 +77,16 @@ export const AppRoutes = () => {
           <Route index element={<OrganizerDashboardPage />} />
           <Route path="events" element={<EventListPage />} />
           <Route path="create-event" element={<CreateEventPage />} />
-          <Route path="check-in" element={<CheckInScannerPage />} />
+          {/* UC20: phân công Nhân viên check-in; BTC không tự quét vé (FR42). */}
+          <Route path="events/:eventId/staff" element={<EventStaffPage />} />
+          <Route path="check-in" element={<Navigate to="/organizer/events" replace />} />
+        </Route>
+      </Route>
+
+      {/* 3b. CHECK-IN STAFF ROUTES (UC21): tài khoản Nhân viên check-in do Admin cấp. */}
+      <Route element={<RoleProtectedRoute allowedRoles={["CheckInStaff"]} />}>
+        <Route element={<StaffLayout />}>
+          <Route path="/staff/check-in" element={<CheckInScannerPage />} />
         </Route>
       </Route>
 

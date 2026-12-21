@@ -87,7 +87,8 @@ public class JwtTokenService
                 Email = user.Email ?? string.Empty,
                 PhoneNumber = user.PhoneNumber,
                 SystemRoles = roles.Order(StringComparer.Ordinal).ToArray(),
-                CreatedAt = user.CreatedAt
+                CreatedAt = user.CreatedAt,
+                MustChangePassword = user.MustChangePassword
             }
         };
     }

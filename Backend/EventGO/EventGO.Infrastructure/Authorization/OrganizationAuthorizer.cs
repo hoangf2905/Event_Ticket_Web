@@ -1,3 +1,4 @@
+using EventGO.Application.Authentication;
 using EventGO.Application.Authorization;
 using EventGO.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -57,21 +58,29 @@ public sealed class OrganizationAuthorizer : IOrganizationAuthorizer
         Guid userId,
         CancellationToken cancellationToken = default)
     {
+        var staffRole = SystemRoles.CheckInStaff.ToUpperInvariant();
+
+        // UC21: phân công còn hiệu lực đúng sự kiện, tài khoản đang hoạt động và
+        // vẫn giữ vai Nhân viên check-in, tổ chức sở hữu sự kiện chưa bị khóa.
         return (
             from assignment in _dbContext.EventStaffAssignments.AsNoTracking()
-            join member in _dbContext.OrganizationMembers.AsNoTracking()
-                on assignment.OrganizationMemberId equals member.Id
+            join user in _dbContext.Users.AsNoTracking()
+                on assignment.StaffUserId equals user.Id
             join evt in _dbContext.Events.AsNoTracking()
                 on assignment.EventId equals evt.Id
             join organization in _dbContext.Organizations.AsNoTracking()
-                on member.OrganizationId equals organization.Id
+                on evt.OrganizationId equals organization.Id
             where assignment.EventId == eventId
                 && assignment.IsActive
-                && member.UserId == userId
-                && member.IsActive
-                // Phân công phải thuộc đúng tổ chức sở hữu sự kiện.
-                && member.OrganizationId == evt.OrganizationId
+                && assignment.StaffUserId == userId
+                && user.IsActive
                 && organization.IsActive
+                && (
+                    from userRole in _dbContext.UserRoles
+                    join role in _dbContext.Roles on userRole.RoleId equals role.Id
+                    where userRole.UserId == user.Id && role.NormalizedName == staffRole
+                    select userRole.UserId
+                ).Any()
             select (Guid?)assignment.Id
         ).SingleOrDefaultAsync(cancellationToken);
     }

@@ -14,4 +14,7 @@ public class UserResponse
         = Array.Empty<string>();
 
     public DateTimeOffset CreatedAt { get; set; }
+
+    /// <summary>Phải đổi mật khẩu tạm trước khi dùng hệ thống (UC01 luồng 6C).</summary>
+    public bool MustChangePassword { get; set; }
 }

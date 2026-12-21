@@ -174,6 +174,17 @@ public static class DependencyInjection
                         {
                             context.Fail(
                                 "Tài khoản hoặc phiên đăng nhập không hợp lệ.");
+                            return;
+                        }
+
+                        // UC01 luồng 6C: cờ đọc từ database, không từ JWT, nên
+                        // token cấp lại bằng refresh token vẫn bị chặn đến khi đổi mật khẩu.
+                        if (user.MustChangePassword
+                            && context.Principal?.Identity is ClaimsIdentity identity)
+                        {
+                            identity.AddClaim(new Claim(
+                                AuthClaimTypes.PasswordChangeRequired,
+                                "true"));
                         }
                     }
                 };
@@ -201,6 +212,7 @@ public static class DependencyInjection
         services.AddScoped<IOrganizerApplicationService, OrganizerApplicationService>();
         services.AddScoped<IOrganizerApplicationNotifier, SmtpOrganizerApplicationNotifier>();
         services.AddScoped<IEventStaffService, EventStaffService>();
+        services.AddScoped<IEventStaffNotifier, SmtpEventStaffNotifier>();
         services.AddScoped<IEventService, EventService>();
         services.AddScoped<IEventQueryService, EventQueryService>();
         services.AddScoped<ISavedEventService, SavedEventService>();
@@ -220,6 +232,12 @@ public static class DependencyInjection
                 "TicketQr:SigningKey phải là Base64 của ít nhất 32 byte.")
             .ValidateOnStart();
         services.AddSingleton<TicketQrTokens>();
+        services.AddOptions<CheckInOptions>()
+            .Bind(configuration.GetSection(CheckInOptions.SectionName))
+            .Validate(
+                options => options.OpensBeforeStart >= TimeSpan.Zero,
+                "CheckIn:OpensBeforeStart không được âm.")
+            .ValidateOnStart();
         services.AddScoped<ITicketService, TicketService>();
         services.AddScoped<IReservationService, ReservationService>();
         services.AddScoped<IReservationExpirationService, ReservationService>();

@@ -7,7 +7,7 @@ import { useAuthStore } from "../../stores/useAuthStore";
 import { api, ApiError, setAccessToken, setRefreshToken } from "../../services/api";
 import { loginSchema, type LoginFormValues } from "../../schemas/authSchemas";
 import { UserRole } from "../../types";
-import { roleFromSystemRoles } from "../../lib/roles";
+import { homePathFor, roleFromSystemRoles } from "../../lib/roles";
 
 type BackendAuthResponse = {
   accessToken: string;
@@ -21,6 +21,7 @@ type BackendAuthResponse = {
     email: string;
     phoneNumber?: string;
     systemRoles?: string[];
+    mustChangePassword?: boolean;
   };
 };
 
@@ -30,6 +31,7 @@ export const LoginPage = () => {
   const locationState = location.state as {
     from?: { pathname: string; search?: string; hash?: string };
     email?: string;
+    notice?: string;
   } | null;
   // Giữ cả query và hash (vd. /account#organizer-application) khi quay lại trang đích.
   const from = locationState?.from
@@ -72,6 +74,7 @@ export const LoginPage = () => {
 
       // BR13: vai lấy từ vai hệ thống, không suy ra từ việc là thành viên tổ chức.
       const determinedRole: UserRole = roleFromSystemRoles(auth.user.systemRoles);
+      const mustChangePassword = Boolean(auth.user.mustChangePassword);
 
       login(
         {
@@ -80,20 +83,18 @@ export const LoginPage = () => {
           fullName: auth.user.fullName || auth.user.email.split("@")[0],
           role: determinedRole,
           phoneNumber: auth.user.phoneNumber,
+          mustChangePassword,
         },
         auth.accessToken,
         auth.refreshToken
       );
 
-      // Điều hướng: nếu có trang đích trước đó (ví dụ từ /organizer) thì quay lại đó
-      if (from) {
+      // Mật khẩu tạm phải đổi trước (UC01 6C); sau đó quay lại trang đích trước đó
+      // (ví dụ từ /organizer) nếu có, không thì về trang chính của vai.
+      if (from && !mustChangePassword) {
         navigate(from, { replace: true });
-      } else if (determinedRole === "Admin") {
-        navigate("/admin");
-      } else if (determinedRole === "Organizer") {
-        navigate("/organizer");
       } else {
-        navigate("/");
+        navigate(homePathFor(determinedRole, mustChangePassword), { replace: true });
       }
     } catch (err: unknown) {
       if (err instanceof ApiError) {
@@ -116,6 +117,12 @@ export const LoginPage = () => {
           <h1 className="text-2xl font-bold text-white tracking-tight">Đăng nhập EventGO</h1>
           <p className="text-xs text-slate-400">Nhập email và mật khẩu tài khoản của bạn</p>
         </div>
+
+        {locationState?.notice && !error && (
+          <div role="status" className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs">
+            {locationState.notice}
+          </div>
+        )}
 
         {error && (
           <div role="alert" className="p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 text-xs flex items-start gap-2.5">

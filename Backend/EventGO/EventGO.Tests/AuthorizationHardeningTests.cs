@@ -1,7 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using EventGO.Application.Authentication;
@@ -43,118 +42,7 @@ public sealed class AuthorizationHardeningTests : IAsyncLifetime
         await _factory.DisposeAsync();
     }
 
-    // ───────────────────────── Soát vé ─────────────────────────
-
-    [Fact]
-    public async Task Check_in_requires_active_assignment_for_the_same_event()
-    {
-        var org = await CreateOrganizationWithStaffAsync();
-        var eventA = await SeedEventAsync(org.OrganizationId, org.OwnerId);
-        var eventB = await SeedEventAsync(org.OrganizationId, org.OwnerId);
-        const string qrToken = "qr-token-event-a";
-        await SeedTicketAsync(eventA, org.OwnerId, qrToken);
-
-        // Chưa được phân công → 403, kể cả là thành viên tổ chức.
-        Assert.Equal(
-            HttpStatusCode.Forbidden,
-            (await ValidateAsync(org.StaffToken, eventA, qrToken)).StatusCode);
-
-        // Staff không được tự phân công.
-        Assert.Equal(
-            HttpStatusCode.Forbidden,
-            (await AssignStaffAsync(org.StaffToken, eventA, org.StaffMemberId)).StatusCode);
-
-        var assignment = await AssignStaffAsync(org.OwnerToken, eventA, org.StaffMemberId);
-        Assert.Equal(HttpStatusCode.OK, assignment.StatusCode);
-        var assignmentId = (await ReadJsonAsync(assignment)).GetProperty("id").GetGuid();
-
-        var valid = await ValidateAsync(org.StaffToken, eventA, qrToken);
-        Assert.Equal(HttpStatusCode.OK, valid.StatusCode);
-        var validBody = await ReadJsonAsync(valid);
-        Assert.Equal("cu***@example.com", validBody.GetProperty("customerEmail").GetString());
-        Assert.False(validBody.GetProperty("isCheckedIn").GetBoolean());
-
-        // Vé của sự kiện A mang sang sự kiện B: phải có phân công ở B,
-        // và kể cả khi có thì vé vẫn "không tồn tại" ở B.
-        Assert.Equal(
-            HttpStatusCode.Forbidden,
-            (await ValidateAsync(org.StaffToken, eventB, qrToken)).StatusCode);
-        await AssignStaffAsync(org.OwnerToken, eventB, org.StaffMemberId);
-        Assert.Equal(
-            HttpStatusCode.NotFound,
-            (await ValidateAsync(org.StaffToken, eventB, qrToken)).StatusCode);
-
-        // Check-in một lần duy nhất.
-        Assert.Equal(
-            HttpStatusCode.OK,
-            (await CheckInAsync(org.StaffToken, eventA, qrToken)).StatusCode);
-        Assert.Equal(
-            HttpStatusCode.Conflict,
-            (await CheckInAsync(org.StaffToken, eventA, qrToken)).StatusCode);
-
-        // Thu hồi phân công → mất quyền soát vé ngay.
-        Assert.Equal(
-            HttpStatusCode.OK,
-            (await SendAsync(
-                HttpMethod.Delete,
-                $"/api/events/{eventA}/staff/{assignmentId}",
-                org.OwnerToken)).StatusCode);
-        Assert.Equal(
-            HttpStatusCode.Forbidden,
-            (await ValidateAsync(org.StaffToken, eventA, qrToken)).StatusCode);
-
-        // Ban tổ chức ngoài tổ chức không thấy sự kiện.
-        var outsiderEmail = $"outsider-{Guid.NewGuid():N}@example.com";
-        await _factory.CreateUserAsync(outsiderEmail, ValidPassword, role: SystemRoles.Organizer);
-        var outsiderToken = await LoginAsync(outsiderEmail);
-        Assert.Equal(
-            HttpStatusCode.NotFound,
-            (await SendAsync(HttpMethod.Get, $"/api/events/{eventA}/staff", outsiderToken)).StatusCode);
-        Assert.Equal(
-            HttpStatusCode.Forbidden,
-            (await ValidateAsync(outsiderToken, eventA, qrToken)).StatusCode);
-    }
-
-    [Fact]
-    public async Task Tickets_of_refunded_or_cancelled_orders_or_cancelled_events_cannot_check_in()
-    {
-        var org = await CreateOrganizationWithStaffAsync();
-        var liveEvent = await SeedEventAsync(org.OrganizationId, org.OwnerId);
-        var cancelledEvent = await SeedEventAsync(
-            org.OrganizationId,
-            org.OwnerId,
-            EventStatus.Cancelled);
-        await AssignStaffAsync(org.OwnerToken, liveEvent, org.StaffMemberId);
-        await AssignStaffAsync(org.OwnerToken, cancelledEvent, org.StaffMemberId);
-
-        await SeedTicketAsync(liveEvent, org.OwnerId, "qr-refunded", OrderStatus.Refunded);
-        await SeedTicketAsync(liveEvent, org.OwnerId, "qr-cancelled", OrderStatus.Cancelled);
-        await SeedTicketAsync(cancelledEvent, org.OwnerId, "qr-event-cancelled");
-
-        foreach (var (eventId, qrToken) in new[]
-        {
-            (liveEvent, "qr-refunded"),
-            (liveEvent, "qr-cancelled"),
-            (cancelledEvent, "qr-event-cancelled")
-        })
-        {
-            var validate = await ValidateAsync(org.StaffToken, eventId, qrToken);
-            Assert.Equal(HttpStatusCode.UnprocessableEntity, validate.StatusCode);
-            Assert.Equal(
-                "TICKET_NOT_VALID",
-                (await ReadJsonAsync(validate)).GetProperty("error").GetProperty("code").GetString());
-
-            Assert.Equal(
-                HttpStatusCode.UnprocessableEntity,
-                (await CheckInAsync(org.StaffToken, eventId, qrToken)).StatusCode);
-        }
-
-        // Không vé nào bị đánh dấu đã dùng.
-        await using var scope = _factory.Services.CreateAsyncScope();
-        var dbContext = scope.ServiceProvider.GetRequiredService<EventGoDbContext>();
-        Assert.Equal(0, await dbContext.CheckIns.CountAsync());
-        Assert.False(await dbContext.Tickets.AnyAsync(x => x.Status == TicketStatus.Used));
-    }
+    // Soát vé và phân công nhân viên: xem CheckInApiTests, EventStaffApiTests.
 
     [Fact]
     public async Task Endpoints_require_authentication_by_default()
@@ -216,47 +104,6 @@ public sealed class AuthorizationHardeningTests : IAsyncLifetime
                 HttpMethod.Get,
                 "/api/platform-admin/users?email=not-an-email",
                 adminToken)).StatusCode);
-    }
-
-    [Fact]
-    public async Task Deactivated_member_loses_assignments_and_organization_access()
-    {
-        var org = await CreateOrganizationWithStaffAsync();
-        var eventId = await SeedEventAsync(org.OrganizationId, org.OwnerId);
-        const string qrToken = "qr-token-deactivate";
-        await SeedTicketAsync(eventId, org.OwnerId, qrToken);
-        await AssignStaffAsync(org.OwnerToken, eventId, org.StaffMemberId);
-        Assert.Equal(
-            HttpStatusCode.OK,
-            (await ValidateAsync(org.StaffToken, eventId, qrToken)).StatusCode);
-
-        var deactivate = await SendAsync(
-            HttpMethod.Put,
-            $"/api/organizations/{org.OrganizationId}/members/{org.StaffMemberId}/status",
-            org.OwnerToken,
-            new { isActive = false });
-        Assert.Equal(HttpStatusCode.OK, deactivate.StatusCode);
-
-        Assert.Equal(
-            HttpStatusCode.Forbidden,
-            (await ValidateAsync(org.StaffToken, eventId, qrToken)).StatusCode);
-        // Nhân viên vai Khách hàng không xem được dữ liệu tổ chức (BR12).
-        Assert.Equal(
-            HttpStatusCode.Forbidden,
-            (await SendAsync(
-                HttpMethod.Get,
-                $"/api/organizations/{org.OrganizationId}",
-                org.StaffToken)).StatusCode);
-
-        // Mở khóa lại không tự khôi phục phân công cũ.
-        await SendAsync(
-            HttpMethod.Put,
-            $"/api/organizations/{org.OrganizationId}/members/{org.StaffMemberId}/status",
-            org.OwnerToken,
-            new { isActive = true });
-        Assert.Equal(
-            HttpStatusCode.Forbidden,
-            (await ValidateAsync(org.StaffToken, eventId, qrToken)).StatusCode);
     }
 
     // ───────────────────── Quản lý thành viên ─────────────────────
@@ -583,81 +430,6 @@ public sealed class AuthorizationHardeningTests : IAsyncLifetime
         return (await LoginAsync(email), memberId);
     }
 
-    private async Task<Guid> SeedEventAsync(
-        Guid organizationId,
-        Guid createdByUserId,
-        EventStatus status = EventStatus.Published)
-    {
-        await using var scope = _factory.Services.CreateAsyncScope();
-        var dbContext = scope.ServiceProvider.GetRequiredService<EventGoDbContext>();
-        var evt = new Event
-        {
-            OrganizationId = organizationId,
-            CategoryId = Guid.NewGuid(),
-            CreatedByUserId = createdByUserId,
-            Title = "Authorization Event",
-            Slug = $"event-{Guid.NewGuid():N}",
-            Description = "Test",
-            VenueName = "Venue",
-            Address = "Address",
-            City = "HCM",
-            StartsAt = DateTimeOffset.UtcNow.AddDays(1),
-            EndsAt = DateTimeOffset.UtcNow.AddDays(2),
-            Status = status,
-            RowVersion = [1]
-        };
-        dbContext.Events.Add(evt);
-        await dbContext.SaveChangesAsync();
-        return evt.Id;
-    }
-
-    private async Task SeedTicketAsync(
-        Guid eventId,
-        Guid buyerId,
-        string qrToken,
-        OrderStatus orderStatus = OrderStatus.Paid)
-    {
-        await using var scope = _factory.Services.CreateAsyncScope();
-        var dbContext = scope.ServiceProvider.GetRequiredService<EventGoDbContext>();
-        var order = new Order
-        {
-            OrderCode = $"ORD-{Guid.NewGuid():N}"[..20],
-            UserId = buyerId,
-            EventId = eventId,
-            ReservationId = Guid.NewGuid(),
-            CustomerName = "Customer",
-            CustomerEmail = "customer@example.com",
-            CustomerPhone = "0900000000",
-            TotalAmount = 100_000m,
-            Status = orderStatus,
-            CreatedAt = DateTimeOffset.UtcNow.AddMinutes(-10),
-            ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(5),
-            PaidAt = DateTimeOffset.UtcNow.AddMinutes(-5),
-            RowVersion = [1]
-        };
-        var item = new OrderItem
-        {
-            OrderId = order.Id,
-            TicketTypeId = Guid.NewGuid(),
-            TicketTypeName = "Standard",
-            UnitPrice = 100_000m,
-            Quantity = 1
-        };
-        order.Items.Add(item);
-        dbContext.Orders.Add(order);
-        dbContext.Tickets.Add(new Ticket
-        {
-            OrderItemId = item.Id,
-            TicketCode = $"TKT-{Guid.NewGuid():N}"[..20],
-            QrTokenHash = Convert.ToHexStringLower(
-                SHA256.HashData(Encoding.UTF8.GetBytes(qrToken))),
-            Status = TicketStatus.Valid,
-            IssuedAt = DateTimeOffset.UtcNow,
-            RowVersion = [1]
-        });
-        await dbContext.SaveChangesAsync();
-    }
-
     private async Task<(Guid UserId, string Token)> CreateAdminAsync(string prefix)
     {
         var email = UniqueEmail(prefix);
@@ -698,27 +470,6 @@ public sealed class AuthorizationHardeningTests : IAsyncLifetime
         await _factory.CreateUserAsync(email, ValidPassword);
         return await LoginAsync(email);
     }
-
-    private Task<HttpResponseMessage> AssignStaffAsync(string token, Guid eventId, Guid memberId) =>
-        SendAsync(
-            HttpMethod.Post,
-            $"/api/events/{eventId}/staff",
-            token,
-            new { organizationMemberId = memberId });
-
-    private Task<HttpResponseMessage> ValidateAsync(string token, Guid eventId, string qrToken) =>
-        SendAsync(
-            HttpMethod.Post,
-            $"/api/events/{eventId}/check-in/validate",
-            token,
-            new { qrToken });
-
-    private Task<HttpResponseMessage> CheckInAsync(string token, Guid eventId, string qrToken) =>
-        SendAsync(
-            HttpMethod.Post,
-            $"/api/events/{eventId}/check-in",
-            token,
-            new { qrToken, gateName = "Gate A" });
 
     private Task<HttpResponseMessage> ChangeRoleAsync(
         string token,

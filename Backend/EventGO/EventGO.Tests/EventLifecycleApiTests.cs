@@ -328,10 +328,21 @@ public sealed class EventLifecycleApiTests : IAsyncLifetime
         var notification = Assert.Single(_notifier.Notifications);
         Assert.True(notification.IsResubmission);
 
+        // UC20: sự kiện đã từng được duyệt vẫn phân công được khi đang chờ duyệt lại.
+        var (staffToken, staffEmail) = await CreateUserAsync("checkin", SystemRoles.CheckInStaff);
         Assert.Equal(HttpStatusCode.OK, (await SendAsync(HttpMethod.Post, $"/api/events/{eventId}/staff",
-            org.OwnerToken, new { organizationMemberId = await GetStaffMemberIdAsync(org.Id) })).StatusCode);
+            org.OwnerToken, new { staffEmail })).StatusCode);
+        // Đưa giờ bắt đầu vào khung check-in (2 giờ trước giờ bắt đầu) để quét thử vé đã bán.
+        await using (var timing = _factory.Services.CreateAsyncScope())
+        {
+            var timingDb = timing.ServiceProvider.GetRequiredService<EventGoDbContext>();
+            var evt = await timingDb.Events.SingleAsync(x => x.Id == eventId);
+            evt.StartsAt = DateTimeOffset.UtcNow.AddHours(1);
+            evt.EndsAt = evt.StartsAt.AddHours(3);
+            await timingDb.SaveChangesAsync();
+        }
         Assert.Equal(HttpStatusCode.OK, (await SendAsync(HttpMethod.Post, $"/api/events/{eventId}/check-in",
-            org.StaffToken, new { qrToken, gateName = "Cổng A" })).StatusCode);
+            staffToken, new { qrToken, gateName = "Cổng A" })).StatusCode);
 
         await using var scope = _factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<EventGoDbContext>();
@@ -529,18 +540,27 @@ public sealed class EventLifecycleApiTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK,
             (await SendAsync(HttpMethod.Post, $"/api/events/{eventId}/submit", org.OwnerToken)).StatusCode);
         var (_, fanEmail) = await CreateUserAsync("fan");
-        var staffMemberId = await GetStaffMemberIdAsync(org.Id);
+        var (_, staffEmail) = await CreateUserAsync("checkin", SystemRoles.CheckInStaff);
         await using (var seed = _factory.Services.CreateAsyncScope())
         {
             var db = seed.ServiceProvider.GetRequiredService<EventGoDbContext>();
             var customerId = await db.Users.Where(x => x.Email == fanEmail).Select(x => x.Id).SingleAsync();
+            var staffUserId = await db.Users.Where(x => x.Email == staffEmail).Select(x => x.Id).SingleAsync();
             db.SavedEvents.Add(new SavedEvent { UserId = customerId, EventId = eventId });
             db.EventStaffAssignments.Add(new EventStaffAssignment
             {
                 EventId = eventId,
-                OrganizationMemberId = staffMemberId,
+                StaffUserId = staffUserId,
                 AssignedByUserId = org.OwnerId,
                 AssignedAt = DateTimeOffset.UtcNow
+            });
+            // Lượt quét vé giả (FR46) không phải vé bán: không chặn xóa sự kiện.
+            db.CheckInAnomalies.Add(new CheckInAnomaly
+            {
+                EventId = eventId,
+                StaffUserId = staffUserId,
+                Kind = CheckInAnomalyKind.UnknownTicket,
+                OccurredAt = DateTimeOffset.UtcNow
             });
             await db.SaveChangesAsync();
         }
@@ -555,6 +575,7 @@ public sealed class EventLifecycleApiTests : IAsyncLifetime
         Assert.False(await check.EventApprovalHistories.AnyAsync(x => x.EventId == eventId));
         Assert.False(await check.SavedEvents.AnyAsync(x => x.EventId == eventId));
         Assert.False(await check.EventStaffAssignments.AnyAsync(x => x.EventId == eventId));
+        Assert.False(await check.CheckInAnomalies.AnyAsync(x => x.EventId == eventId));
         Assert.Equal(HttpStatusCode.NotFound,
             (await SendAsync(HttpMethod.Delete, $"/api/events/{eventId}", org.OwnerToken)).StatusCode);
     }

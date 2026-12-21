@@ -17,9 +17,11 @@ let refreshToken: string | null = null;
 
 type TokenRefreshListener = (accessToken: string, refreshToken: string) => void;
 type AuthFailureListener = () => void;
+type PasswordChangeRequiredListener = () => void;
 
 let onTokenRefreshListener: TokenRefreshListener | null = null;
 let onAuthFailureListener: AuthFailureListener | null = null;
+let onPasswordChangeRequiredListener: PasswordChangeRequiredListener | null = null;
 
 export function setAccessToken(token: string | null) {
     accessToken = token;
@@ -40,18 +42,29 @@ export function getRefreshToken(): string | null {
 export function setAuthListeners(listeners: {
     onTokenRefresh?: TokenRefreshListener;
     onAuthFailure?: AuthFailureListener;
+    /** Tài khoản còn dùng mật khẩu tạm: server chặn mọi API khác (UC01 luồng 6C). */
+    onPasswordChangeRequired?: PasswordChangeRequiredListener;
 }) {
     if (listeners.onTokenRefresh) onTokenRefreshListener = listeners.onTokenRefresh;
     if (listeners.onAuthFailure) onAuthFailureListener = listeners.onAuthFailure;
+    if (listeners.onPasswordChangeRequired) {
+        onPasswordChangeRequiredListener = listeners.onPasswordChangeRequired;
+    }
 }
 
 export class ApiError extends Error {
     status: number;
+    /** Mã lỗi server ({ error: { code } }), nếu có. */
+    code?: string;
+    /** Thân phản hồi lỗi đã parse, cho trang cần thêm trường (vd. soát vé). */
+    body?: unknown;
 
-    constructor(message: string, status: number) {
+    constructor(message: string, status: number, code?: string, body?: unknown) {
         super(message);
         this.name = "ApiError";
         this.status = status;
+        this.code = code;
+        this.body = body;
     }
 }
 
@@ -195,6 +208,10 @@ export async function apiWithHeaders<T>(
             error?: { code?: string };
         } | null;
 
+        if (response.status === 403 && body?.error?.code === "PASSWORD_CHANGE_REQUIRED") {
+            onPasswordChangeRequiredListener?.();
+        }
+
         const errors = Array.isArray(body?.errors)
             ? body.errors
             : body?.errors
@@ -209,6 +226,7 @@ export async function apiWithHeaders<T>(
             RESERVATION_EXPIRED: "Phiên giữ vé đã hết hạn. Vui lòng đặt lại.",
             RESERVATION_CONFIGURATION_MISSING: "Hệ thống chưa cấu hình thời gian giữ vé.",
             ALREADYCREATED: "Đơn hàng cho phiên giữ vé này đã tồn tại.",
+            PASSWORD_CHANGE_REQUIRED: "Bạn cần đổi mật khẩu tạm trước khi tiếp tục.",
         };
 
         const errorCodeMessage = body?.error?.code
@@ -225,7 +243,7 @@ export async function apiWithHeaders<T>(
             ...errors,
         ].filter(Boolean).join("\n");
 
-        throw new ApiError(message || fallback, response.status);
+        throw new ApiError(message || fallback, response.status, body?.error?.code, data);
     }
 
     return { data: data as T, headers: response.headers };

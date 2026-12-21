@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { Link, Outlet, useNavigate, useSearchParams, useLocation } from "react-router-dom";
-import { Ticket, User, Sparkles, Shield, Briefcase, Search, X, ChevronDown, LogOut, ShoppingBag } from "lucide-react";
+import { Ticket, User, Sparkles, Shield, Briefcase, Search, X, ChevronDown, LogOut, ShoppingBag, ScanLine } from "lucide-react";
 import { useAuthStore } from "../../stores/useAuthStore";
 import { ORGANIZER_APPLICATION_PATH } from "../../lib/roles";
 
@@ -16,6 +16,9 @@ const navCategories = [
 export const CustomerLayout = () => {
   const { user } = useAuthStore();
   const isOrganizer = user?.role === "Organizer";
+  // Admin và Nhân viên check-in không đăng ký làm Ban tổ chức (BR12: mỗi tài khoản một vai).
+  const canBecomeOrganizer = user?.role !== "Admin" && user?.role !== "CheckInStaff";
+  const isCheckInStaff = user?.role === "CheckInStaff";
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams] = useSearchParams();
@@ -104,10 +107,16 @@ export const CustomerLayout = () => {
                 <ShoppingBag className="w-4 h-4 text-emerald-400" />
                 <span>Đơn hàng</span>
               </Link>
-              {user?.role !== "Admin" && (
+              {canBecomeOrganizer && (
                 <Link to={isOrganizer ? "/organizer" : ORGANIZER_APPLICATION_PATH} className="hover:text-emerald-400 transition-colors flex items-center gap-1.5 text-slate-300 shrink-0">
                   <Briefcase className="w-4 h-4 text-emerald-400" />
                   <span>Dành cho BTC</span>
+                </Link>
+              )}
+              {isCheckInStaff && (
+                <Link to="/staff/check-in" className="hover:text-emerald-400 transition-colors flex items-center gap-1.5 text-slate-300 shrink-0">
+                  <ScanLine className="w-4 h-4 text-emerald-400" />
+                  <span>Quét vé</span>
                 </Link>
               )}
               {user?.role === "Admin" && (
@@ -120,7 +129,7 @@ export const CustomerLayout = () => {
           </div>
 
           <div className="flex items-center gap-3 shrink-0">
-            {user?.role !== "Admin" && (
+            {canBecomeOrganizer && (
               <Link
                 to={isOrganizer ? "/organizer/create-event" : ORGANIZER_APPLICATION_PATH}
                 className="hidden sm:inline-flex items-center gap-1.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 px-3.5 py-1.5 rounded-lg text-sm font-medium transition-colors"
@@ -178,7 +187,17 @@ export const CustomerLayout = () => {
                       <span>Đơn hàng của tôi</span>
                     </Link>
 
-                    {user.role !== "Admin" && (
+                    {isCheckInStaff && (
+                      <Link
+                        to="/staff/check-in"
+                        className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 transition-colors"
+                      >
+                        <ScanLine className="w-4 h-4 text-emerald-400" />
+                        <span>Quét vé</span>
+                      </Link>
+                    )}
+
+                    {canBecomeOrganizer && (
                       <Link
                         to={isOrganizer ? "/organizer" : ORGANIZER_APPLICATION_PATH}
                         className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 transition-colors"
@@ -270,7 +289,7 @@ export const CustomerLayout = () => {
                 <>
                   <li><Link to="/organizer" className="hover:text-emerald-400">Kênh ban tổ chức</Link></li>
                   <li><Link to="/organizer/create-event" className="hover:text-emerald-400">Đăng ký sự kiện mới</Link></li>
-                  <li><Link to="/organizer/check-in" className="hover:text-emerald-400">Ứng dụng soát vé</Link></li>
+                  <li><Link to="/staff/check-in" className="hover:text-emerald-400">Ứng dụng soát vé</Link></li>
                 </>
               ) : (
                 <li><Link to={ORGANIZER_APPLICATION_PATH} className="hover:text-emerald-400">Đăng ký làm Ban tổ chức</Link></li>

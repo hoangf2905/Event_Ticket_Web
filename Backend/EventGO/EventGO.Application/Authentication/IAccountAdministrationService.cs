@@ -15,8 +15,15 @@ public enum AccountAdministrationError
     // Thao tác sẽ làm hệ thống không còn PlatformAdmin nào.
     LastPlatformAdmin,
     // Tài khoản đang là Owner của tổ chức, phải chuyển quyền trước khi khóa.
-    OwnsActiveOrganizations
+    OwnsActiveOrganizations,
+    // Email đã có tài khoản (UC22 luồng 4D).
+    EmailExists
 }
+
+public sealed record CreateStaffAccountResult(
+    AccountAdministrationError Error,
+    AdminUserResponse? User = null,
+    string? TemporaryPassword = null);
 
 public sealed record AccountAdministrationResult(
     AccountAdministrationError Error,
@@ -36,6 +43,16 @@ public interface IAccountAdministrationService
         Guid actorUserId,
         Guid targetUserId,
         string role,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// UC22 luồng 4D, FR65: tạo tài khoản Nhân viên check-in hoặc Admin với mật khẩu tạm
+    /// (12 ký tự ngẫu nhiên). Tài khoản phải đổi mật khẩu ở lần đăng nhập đầu.
+    /// Mật khẩu tạm chỉ trả về ở đây, không ghi vào log hay nhật ký.
+    /// </summary>
+    Task<CreateStaffAccountResult> CreateStaffAccountAsync(
+        Guid actorUserId,
+        CreateStaffAccountRequest request,
         CancellationToken cancellationToken = default);
 
     Task<AccountAdministrationResult> UpdateAccountStatusAsync(

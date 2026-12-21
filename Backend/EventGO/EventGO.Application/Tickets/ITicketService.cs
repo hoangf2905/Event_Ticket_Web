@@ -16,23 +16,32 @@ public interface ITicketService
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Tra cứu QR token để xác minh vé (dành cho check-in).
-    /// Chỉ người có phân công soát vé còn hiệu lực cho sự kiện mới được tra cứu,
-    /// và chỉ tìm vé thuộc đúng sự kiện đó.
+    /// Tra cứu vé theo QR hoặc mã vé nhập tay, không ghi nhận gì (UC21 bước 3).
+    /// Chỉ Nhân viên check-in có phân công còn hiệu lực cho sự kiện, trong khung giờ check-in.
     /// </summary>
-    Task<TicketCheckInResult> ValidateQrTokenAsync(
+    Task<TicketCheckInResult> ValidateTicketAsync(
         Guid staffUserId,
         Guid eventId,
-        string qrToken,
+        ValidateTicketRequest request,
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Check-in vé. Cùng điều kiện quyền như ValidateQrTokenAsync;
-    /// mỗi vé chỉ check-in được một lần.
+    /// Check-in vé (UC21 bước 4). Cùng điều kiện như ValidateTicketAsync; mỗi vé chỉ
+    /// check-in được một lần. Lượt quét bị từ chối vì vé giả, sai sự kiện, dùng lại,
+    /// vé không dùng được hoặc ngoài khung giờ được ghi vào CheckInAnomalies (FR46).
     /// </summary>
     Task<TicketCheckInResult> CheckInAsync(
         Guid staffUserId,
         Guid eventId,
         CheckInTicketRequest request,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// FR47: số vé đã check-in so với đã bán, cho nhân viên được phân công và
+    /// Owner/Manager của tổ chức (Ban tổ chức); null khi người gọi không có quyền.
+    /// </summary>
+    Task<CheckInStatsResponse?> GetCheckInStatsAsync(
+        Guid userId,
+        Guid eventId,
         CancellationToken cancellationToken = default);
 }

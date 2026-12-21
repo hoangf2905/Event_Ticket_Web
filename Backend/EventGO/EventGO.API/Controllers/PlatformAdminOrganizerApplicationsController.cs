@@ -116,7 +116,7 @@ public sealed class PlatformAdminOrganizerApplicationsController : ControllerBas
             OrganizerApplicationError.AlreadyOrganizer => Conflict(new
             {
                 error = new { code = "ALREADY_ORGANIZER" },
-                message = "Người nộp đang là Admin, không thể chuyển sang vai Ban tổ chức."
+                message = "Người nộp đang là Admin hoặc Nhân viên check-in, không thể chuyển sang vai Ban tổ chức."
             }),
 
             OrganizerApplicationError.NoteRequired => BadRequest(new

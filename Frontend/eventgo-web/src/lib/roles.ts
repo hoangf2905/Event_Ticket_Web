@@ -8,7 +8,29 @@ import type { UserRole } from "../types";
 export function roleFromSystemRoles(systemRoles?: string[] | null): UserRole {
   if (systemRoles?.includes("PlatformAdmin")) return "Admin";
   if (systemRoles?.includes("Organizer")) return "Organizer";
+  if (systemRoles?.includes("CheckInStaff")) return "CheckInStaff";
   return "Customer";
+}
+
+/** Trang đổi mật khẩu tạm, bắt buộc trước mọi trang khác (UC01 luồng 6C). */
+export const CHANGE_PASSWORD_PATH = "/change-password";
+
+/** Màn hình quét vé của Nhân viên check-in (UC21). */
+export const STAFF_CHECK_IN_PATH = "/staff/check-in";
+
+/** Trang chính sau đăng nhập theo vai; tài khoản dùng mật khẩu tạm phải đổi trước. */
+export function homePathFor(role: UserRole, mustChangePassword: boolean): string {
+  if (mustChangePassword) return CHANGE_PASSWORD_PATH;
+  switch (role) {
+    case "Admin":
+      return "/admin";
+    case "Organizer":
+      return "/organizer";
+    case "CheckInStaff":
+      return STAFF_CHECK_IN_PATH;
+    default:
+      return "/";
+  }
 }
 
 /**

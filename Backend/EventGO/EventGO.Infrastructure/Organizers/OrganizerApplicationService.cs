@@ -48,9 +48,12 @@ public class OrganizerApplicationService : IOrganizerApplicationService
         }
 
         // FR10: chỉ Khách hàng mới đăng ký làm Ban tổ chức. Ban tổ chức và
-        // Admin đã có quyền tạo sự kiện nên không cần gửi yêu cầu.
+        // Admin đã có quyền tạo sự kiện; Nhân viên check-in là tài khoản do Admin
+        // cấp và mỗi tài khoản chỉ giữ một vai (BR12, BR13).
         var roles = await _userManager.GetRolesAsync(user);
-        if (roles.Contains(SystemRoles.Organizer) || roles.Contains(SystemRoles.PlatformAdmin))
+        if (roles.Contains(SystemRoles.Organizer)
+            || roles.Contains(SystemRoles.PlatformAdmin)
+            || roles.Contains(SystemRoles.CheckInStaff))
         {
             return new OrganizerApplicationResult(OrganizerApplicationError.AlreadyOrganizer);
         }
@@ -167,9 +170,11 @@ public class OrganizerApplicationService : IOrganizerApplicationService
                 return new(OrganizerApplicationError.NotFound);
             }
 
-            // BR12: mỗi tài khoản một vai hệ thống. Không hạ Admin xuống Ban tổ chức.
+            // BR12: mỗi tài khoản một vai hệ thống. Không đổi tài khoản Admin hay
+            // Nhân viên check-in (do Admin cấp, BR13) sang Ban tổ chức.
             var rolesBefore = await _userManager.GetRolesAsync(user);
-            if (rolesBefore.Contains(SystemRoles.PlatformAdmin, StringComparer.OrdinalIgnoreCase))
+            if (rolesBefore.Contains(SystemRoles.PlatformAdmin, StringComparer.OrdinalIgnoreCase)
+                || rolesBefore.Contains(SystemRoles.CheckInStaff, StringComparer.OrdinalIgnoreCase))
             {
                 return new(OrganizerApplicationError.AlreadyOrganizer);
             }

@@ -48,7 +48,8 @@ public class OrganizerApplicationsController : ControllerBase
             OrganizerApplicationError.AlreadyOrganizer => Conflict(new
             {
                 error = new { code = "ALREADY_ORGANIZER" },
-                message = "Tài khoản đã có quyền tạo sự kiện, không cần gửi yêu cầu làm Ban tổ chức."
+                message = "Chỉ tài khoản Khách hàng mới gửi yêu cầu làm Ban tổ chức. " +
+                    "Tài khoản của bạn đã có vai trò khác (mỗi tài khoản một vai trò)."
             }),
 
             OrganizerApplicationError.NotFound => Unauthorized(),

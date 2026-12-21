@@ -60,3 +60,11 @@ test("số trang tối thiểu là 1", () => {
   assert.equal(totalPages(20, 20), 1);
   assert.equal(totalPages(21, 20), 2);
 });
+
+test("người nộp đã là Nhân viên check-in: có nhãn và không duyệt được (BR12)", () => {
+  assert.equal(applicantRoleBadge(["CheckInStaff"]), "Đã là Nhân viên check-in");
+  assert.equal(
+    canApprove({ status: "Pending", applicantSystemRoles: ["CheckInStaff"] }),
+    false,
+  );
+});

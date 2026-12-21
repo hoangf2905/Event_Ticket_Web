@@ -1,11 +1,19 @@
 import { api, apiWithHeaders } from "./api";
+import { roleFromSystemRoles } from "../lib/roles";
 import type {
   AdminAuditLogItem,
   HideEventResponse,
   ManagedEventResponse,
   AdminUserResponse,
+  CreateStaffAccountPayload,
+  CreateStaffAccountResponse,
   EventCategoryResponse,
 } from "../types";
+
+/** Server trả systemRoles; trang quản lý dùng vai hiển thị suy từ đó. */
+function withDisplayRole(user: AdminUserResponse): AdminUserResponse {
+  return { ...user, role: roleFromSystemRoles(user.systemRoles) };
+}
 
 export interface CreateEventCategoryPayload {
   name: string;
@@ -69,10 +77,31 @@ export function hideEvent(
 }
 
 /** Tìm user theo email */
-export function findUserByEmail(email: string): Promise<AdminUserResponse> {
-  return api<AdminUserResponse>(
-    `/platform-admin/users?email=${encodeURIComponent(email)}`,
+export async function findUserByEmail(email: string): Promise<AdminUserResponse> {
+  return withDisplayRole(
+    await api<AdminUserResponse>(
+      `/platform-admin/users?email=${encodeURIComponent(email)}`,
+    ),
   );
+}
+
+/**
+ * Tạo tài khoản Nhân viên check-in hoặc Admin với mật khẩu tạm (UC22 luồng 4D, FR65).
+ * Mật khẩu tạm chỉ có trong phản hồi này.
+ */
+export async function createStaffAccount(
+  payload: CreateStaffAccountPayload,
+): Promise<CreateStaffAccountResponse> {
+  const created = await api<CreateStaffAccountResponse>("/platform-admin/users", {
+    method: "POST",
+    body: JSON.stringify({
+      fullName: payload.fullName.trim(),
+      email: payload.email.trim(),
+      phoneNumber: payload.phoneNumber.trim(),
+      role: payload.role,
+    }),
+  });
+  return { ...created, user: withDisplayRole(created.user) };
 }
 
 /** Gán vai trò hệ thống */
@@ -83,7 +112,7 @@ export function assignSystemRole(
   return api<AdminUserResponse>(`/platform-admin/users/${userId}/system-role`, {
     method: "PUT",
     body: JSON.stringify({ role }),
-  });
+  }).then(withDisplayRole);
 }
 
 /** Khóa / mở khóa tài khoản */
@@ -94,7 +123,7 @@ export function updateAccountStatus(
   return api<AdminUserResponse>(`/platform-admin/users/${userId}/status`, {
     method: "PUT",
     body: JSON.stringify({ isActive }),
-  });
+  }).then(withDisplayRole);
 }
 
 /** Lấy tất cả danh mục sự kiện (bao gồm cả danh mục đã ẩn) */

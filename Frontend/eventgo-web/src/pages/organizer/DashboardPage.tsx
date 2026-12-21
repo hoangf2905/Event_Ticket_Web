@@ -113,10 +113,10 @@ export const OrganizerDashboardPage = () => {
         </div>
         <div className="flex gap-3">
           <Link
-            to="/organizer/check-in"
+            to="/organizer/events"
             className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20 text-xs font-semibold transition-colors"
           >
-            <span>Soát vé (Check-in)</span>
+            <span>Phân công nhân viên check-in</span>
           </Link>
           <Link
             to="/organizer/create-event"

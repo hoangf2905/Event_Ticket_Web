@@ -1,17 +1,44 @@
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import {
   UserCheck,
   ShieldAlert,
   Search,
   Loader2,
   AlertCircle,
+  Copy,
+  KeyRound,
+  UserPlus,
 } from "lucide-react";
 import {
   findUserByEmail,
   updateAccountStatus,
   assignSystemRole,
+  createStaffAccount,
 } from "../../services/adminService";
-import type { AdminUserResponse } from "../../types";
+import type {
+  AdminUserResponse,
+  CreateStaffAccountResponse,
+  StaffAccountRole,
+  UserRole,
+} from "../../types";
+
+const ROLE_LABELS: Record<UserRole, string> = {
+  Admin: "Admin",
+  Organizer: "Ban tổ chức",
+  CheckInStaff: "Nhân viên check-in",
+  Customer: "Khách hàng",
+};
+
+const ROLE_BADGE: Record<UserRole, string> = {
+  Admin: "bg-red-500/10 text-red-400 border border-red-500/20",
+  Organizer: "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20",
+  CheckInStaff: "bg-amber-500/10 text-amber-400 border border-amber-500/20",
+  Customer: "bg-blue-500/10 text-blue-400 border border-blue-500/20",
+};
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// Trùng quy tắc server: 0 và 9–10 chữ số.
+const PHONE_PATTERN = /^0\d{9,10}$/;
 
 function formatDate(dateStr: string): string {
   const d = new Date(dateStr);
@@ -27,6 +54,67 @@ export const UserManagementPage = () => {
   const [searchError, setSearchError] = useState<string | null>(null);
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
+
+  // UC22 luồng 4D, FR65: tạo tài khoản Nhân viên check-in/Admin với mật khẩu tạm.
+  const [newFullName, setNewFullName] = useState("");
+  const [newEmail, setNewEmail] = useState("");
+  const [newPhone, setNewPhone] = useState("");
+  const [newRole, setNewRole] = useState<StaffAccountRole>("CheckInStaff");
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
+  const [created, setCreated] = useState<CreateStaffAccountResponse | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  const handleCreate = async (e: FormEvent) => {
+    e.preventDefault();
+    setCreateError(null);
+    const fullName = newFullName.trim();
+    if (fullName.length < 2 || fullName.length > 150) {
+      setCreateError("Họ tên từ 2 đến 150 ký tự.");
+      return;
+    }
+    if (!EMAIL_PATTERN.test(newEmail.trim())) {
+      setCreateError("Email không hợp lệ.");
+      return;
+    }
+    if (!PHONE_PATTERN.test(newPhone.trim())) {
+      setCreateError("Số điện thoại bắt đầu bằng 0, gồm 10–11 chữ số.");
+      return;
+    }
+    setCreating(true);
+    try {
+      const result = await createStaffAccount({
+        fullName,
+        email: newEmail,
+        phoneNumber: newPhone,
+        role: newRole,
+      });
+      setCreated(result);
+      setCopied(false);
+      setNewFullName("");
+      setNewEmail("");
+      setNewPhone("");
+    } catch (err: unknown) {
+      const error = err as { message?: string; status?: number };
+      setCreateError(
+        error.status === 409
+          ? (error.message ?? "Email này đã có tài khoản.")
+          : (error.message ?? "Không tạo được tài khoản."),
+      );
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const handleCopy = async () => {
+    if (!created) return;
+    try {
+      await navigator.clipboard.writeText(created.temporaryPassword);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  };
 
   const handleSearch = async () => {
     if (!searchEmail.trim()) return;
@@ -71,7 +159,7 @@ export const UserManagementPage = () => {
     try {
       const updated = await assignSystemRole(user.id, role);
       setSearchResult(updated);
-      setActionMessage(`✓ Đã gán vai trò ${role} thành công.`);
+      setActionMessage(`✓ Đã gán vai trò ${ROLE_LABELS[updated.role]} thành công.`);
     } catch (err: unknown) {
       setActionMessage((err as { message?: string })?.message ?? "Thao tác thất bại.");
     } finally {
@@ -146,16 +234,13 @@ export const UserManagementPage = () => {
               </div>
               <div className="flex flex-col items-start sm:items-end gap-2">
                 <span
-                  className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
-                    searchResult.role === "Admin"
-                      ? "bg-red-500/10 text-red-400 border border-red-500/20"
-                      : searchResult.role === "Organizer"
-                        ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
-                        : "bg-blue-500/10 text-blue-400 border border-blue-500/20"
-                  }`}
+                  className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${ROLE_BADGE[searchResult.role]}`}
                 >
-                  {searchResult.role}
+                  {ROLE_LABELS[searchResult.role]}
                 </span>
+                {searchResult.mustChangePassword && (
+                  <span className="text-[10px] text-amber-400">Chưa đổi mật khẩu tạm</span>
+                )}
                 <span
                   className={`text-[10px] font-semibold ${
                     searchResult.isActive ? "text-emerald-400" : "text-red-400"
@@ -194,7 +279,7 @@ export const UserManagementPage = () => {
               {searchResult.role !== "Admin" && (
                 <button
                   disabled={processingId === searchResult.id}
-                  onClick={() => handleAssignRole(searchResult, "Admin")}
+                  onClick={() => handleAssignRole(searchResult, "PlatformAdmin")}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-red-500/10 text-red-400 hover:bg-red-500/20 border border-red-500/20 transition-colors disabled:opacity-50"
                 >
                   Gán quyền Admin
@@ -214,13 +299,122 @@ export const UserManagementPage = () => {
         )}
       </div>
 
+      {/* Tạo tài khoản nhân viên (UC22 luồng 4D, FR65) */}
+      <form
+        onSubmit={handleCreate}
+        noValidate
+        className="bg-[#141A1E] border border-slate-800 rounded-2xl p-6 space-y-4"
+      >
+        <div>
+          <h2 className="text-sm font-bold text-white flex items-center gap-2">
+            <UserPlus className="w-4 h-4 text-emerald-400" /> Tạo tài khoản nhân viên
+          </h2>
+          <p className="text-xs text-slate-400 mt-1">
+            Hệ thống sinh mật khẩu tạm; người dùng phải đổi mật khẩu ở lần đăng nhập đầu tiên.
+          </p>
+        </div>
+        <div className="grid sm:grid-cols-2 gap-3">
+          <div>
+            <label htmlFor="staff-full-name" className="text-xs text-slate-400 block mb-1">Họ tên</label>
+            <input
+              id="staff-full-name"
+              value={newFullName}
+              maxLength={150}
+              onChange={(e) => setNewFullName(e.target.value)}
+              className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+            />
+          </div>
+          <div>
+            <label htmlFor="staff-new-email" className="text-xs text-slate-400 block mb-1">Email</label>
+            <input
+              id="staff-new-email"
+              type="email"
+              value={newEmail}
+              maxLength={256}
+              onChange={(e) => setNewEmail(e.target.value)}
+              className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+            />
+          </div>
+          <div>
+            <label htmlFor="staff-phone" className="text-xs text-slate-400 block mb-1">Số điện thoại</label>
+            <input
+              id="staff-phone"
+              type="tel"
+              value={newPhone}
+              maxLength={11}
+              onChange={(e) => setNewPhone(e.target.value)}
+              placeholder="0912345678"
+              className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+            />
+          </div>
+          <div>
+            <label htmlFor="staff-role" className="text-xs text-slate-400 block mb-1">Vai trò</label>
+            <select
+              id="staff-role"
+              value={newRole}
+              onChange={(e) => setNewRole(e.target.value as StaffAccountRole)}
+              className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+            >
+              <option value="CheckInStaff">Nhân viên check-in</option>
+              <option value="PlatformAdmin">Admin</option>
+            </select>
+          </div>
+        </div>
+        {createError && (
+          <p role="alert" className="text-xs text-red-400 whitespace-pre-line">{createError}</p>
+        )}
+        <button
+          type="submit"
+          disabled={creating}
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold disabled:opacity-50"
+        >
+          {creating && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+          Tạo tài khoản
+        </button>
+
+        {created && (
+          <div role="status" className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-4 space-y-2">
+            <p className="text-xs text-slate-200">
+              Đã tạo tài khoản <span className="font-semibold">{created.user.email}</span> (
+              {ROLE_LABELS[created.user.role]}).
+            </p>
+            <p className="text-xs text-amber-300 flex items-center gap-1.5">
+              <KeyRound className="w-3.5 h-3.5" /> Mật khẩu tạm chỉ hiện một lần. Hãy gửi cho người dùng ngay.
+            </p>
+            <div className="flex items-center gap-2">
+              <code className="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white font-mono select-all">
+                {created.temporaryPassword}
+              </code>
+              <button
+                type="button"
+                onClick={() => void handleCopy()}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-slate-800 text-slate-200 hover:bg-slate-700"
+              >
+                <Copy className="w-3.5 h-3.5" /> {copied ? "Đã sao chép" : "Sao chép"}
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => setCreated(null)}
+              className="text-xs text-slate-400 hover:text-white"
+            >
+              Đã ghi lại, ẩn mật khẩu
+            </button>
+          </div>
+        )}
+      </form>
+
       {/* Info note */}
       <div className="bg-slate-800/40 border border-slate-700/50 rounded-xl p-4 text-xs text-slate-400 space-y-1">
         <p className="font-semibold text-slate-300">Lưu ý về phân quyền:</p>
         <ul className="list-disc list-inside space-y-0.5 ml-1">
           <li>
-            <span className="text-blue-400 font-semibold">Customer</span>: Người
-            dùng mặc định — có thể mua vé VÀ tạo sự kiện (kênh BTC).
+            <span className="text-blue-400 font-semibold">Khách hàng</span>: Người
+            dùng mặc định — mua vé; đăng ký làm Ban tổ chức và chờ Admin duyệt.
+          </li>
+          <li>
+            <span className="text-amber-400 font-semibold">Nhân viên check-in</span>: Do
+            Admin tạo; Ban tổ chức phân công theo sự kiện để quét vé.
           </li>
           <li>
             <span className="text-red-400 font-semibold">Admin</span>: Quản trị

@@ -6,7 +6,7 @@ import {
   setAuthListeners,
 } from "../services/api";
 import { getCurrentUser } from "../services/authService";
-import { syncRoleFromServer } from "../lib/roles";
+import { CHANGE_PASSWORD_PATH, syncRoleFromServer } from "../lib/roles";
 
 interface AuthState {
   user: User | null;
@@ -66,6 +66,13 @@ export const useAuthStore = create<AuthState>((set) => {
       localStorage.removeItem(REFRESH_TOKEN_KEY);
       localStorage.removeItem(USER_KEY);
       set({ user: null, token: null, refreshToken: null, isAuthenticated: false });
+    },
+    onPasswordChangeRequired: () => {
+      // Server chặn mọi API tới khi đổi mật khẩu tạm: đưa người dùng sang trang đổi.
+      useAuthStore.getState().updateUser({ mustChangePassword: true });
+      if (window.location.pathname !== CHANGE_PASSWORD_PATH) {
+        window.location.assign(CHANGE_PASSWORD_PATH);
+      }
     },
   });
 
@@ -140,11 +147,17 @@ export const useAuthStore = create<AuthState>((set) => {
  * từ server khi mở ứng dụng và sau mỗi lần làm mới token (UC22 bước 6).
  */
 function syncSavedRole(): Promise<void> {
+  let mustChangePassword = false;
   return syncRoleFromServer(
-    async () => (await getCurrentUser()).systemRoles,
+    async () => {
+      const me = await getCurrentUser();
+      mustChangePassword = Boolean(me.mustChangePassword);
+      return me.systemRoles;
+    },
     (role) => {
-      if (useAuthStore.getState().user?.role !== role) {
-        useAuthStore.getState().updateUser({ role });
+      const user = useAuthStore.getState().user;
+      if (user?.role !== role || Boolean(user?.mustChangePassword) !== mustChangePassword) {
+        useAuthStore.getState().updateUser({ role, mustChangePassword });
       }
     },
   );

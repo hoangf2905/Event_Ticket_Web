@@ -1,8 +1,6 @@
 using EventGO.Domain.Entities;
 using EventGO.Domain.Enums;
-using EventGO.Infrastructure.Identity;
 using EventGO.Infrastructure.Persistence;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -51,51 +49,39 @@ public sealed class SqlServerOrganizerUpgradeMigrationTests
             var organization = new Organization { Name = "CLB Âm nhạc", ContactEmail = "clb@example.com" };
             context.Organizations.Add(organization);
 
-            ApplicationUser AddUser(string name, string role, OrganizationMemberRole? memberRole, bool memberActive = true)
+            async Task<Guid> AddUser(string name, string role, OrganizationMemberRole? memberRole, bool memberActive = true)
             {
-                var email = $"{name}-{Guid.NewGuid():N}@example.com";
-                var user = new ApplicationUser
-                {
-                    UserName = email,
-                    NormalizedUserName = email.ToUpperInvariant(),
-                    Email = email,
-                    NormalizedEmail = email.ToUpperInvariant(),
-                    FullName = name,
-                    SecurityStamp = Guid.NewGuid().ToString(),
-                    IsActive = true
-                };
-                context.Users.Add(user);
-                context.UserRoles.Add(new IdentityUserRole<Guid> { UserId = user.Id, RoleId = roleIds[role.ToUpperInvariant()] });
+                var userId = await MigrationTestSeed.InsertUserAsync(context, name, roleIds[role.ToUpperInvariant()]);
                 if (memberRole is { } value)
                 {
                     context.OrganizationMembers.Add(new OrganizationMember
                     {
                         OrganizationId = organization.Id,
-                        UserId = user.Id,
+                        UserId = userId,
                         Role = value,
                         IsActive = memberActive
                     });
                 }
 
-                return user;
+                return userId;
             }
 
-            var owner = AddUser("owner", "Customer", OrganizationMemberRole.Owner);
-            var manager = AddUser("manager", "Customer", OrganizationMemberRole.Manager);
-            var staff = AddUser("staff", "Customer", OrganizationMemberRole.Staff);
-            var lockedManager = AddUser("locked-manager", "Customer", OrganizationMemberRole.Manager, memberActive: false);
-            var plain = AddUser("plain", "Customer", null);
-            var admin = AddUser("admin", "PlatformAdmin", OrganizationMemberRole.Manager);
-            var organizer = AddUser("organizer", "Organizer", OrganizationMemberRole.Manager);
+            var owner = await AddUser("owner", "Customer", OrganizationMemberRole.Owner);
+            var manager = await AddUser("manager", "Customer", OrganizationMemberRole.Manager);
+            var staff = await AddUser("staff", "Customer", OrganizationMemberRole.Staff);
+            var lockedManager = await AddUser("locked-manager", "Customer", OrganizationMemberRole.Manager, memberActive: false);
+            var plain = await AddUser("plain", "Customer", null);
+            var admin = await AddUser("admin", "PlatformAdmin", OrganizationMemberRole.Manager);
+            var organizer = await AddUser("organizer", "Organizer", OrganizationMemberRole.Manager);
             await context.SaveChangesAsync();
             context.ChangeTracker.Clear();
 
             await context.Database.MigrateAsync();
 
-            async Task<string[]> RolesOf(ApplicationUser user) =>
+            async Task<string[]> RolesOf(Guid userId) =>
                 await (from userRole in context.UserRoles
                        join role in context.Roles on userRole.RoleId equals role.Id
-                       where userRole.UserId == user.Id
+                       where userRole.UserId == userId
                        select role.Name!).ToArrayAsync();
 
             Assert.Equal(["Organizer"], await RolesOf(owner));
@@ -109,7 +95,7 @@ public sealed class SqlServerOrganizerUpgradeMigrationTests
             var logs = await context.AdminAuditLogs.AsNoTracking().OrderBy(x => x.TargetId).ToListAsync();
             Assert.Equal(2, logs.Count);
             Assert.Equal(
-                new[] { owner.Id.ToString(), manager.Id.ToString() }.Order(),
+                new[] { owner.ToString(), manager.ToString() }.Order(),
                 logs.Select(x => x.TargetId));
             Assert.All(logs, log =>
             {

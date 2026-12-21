@@ -247,7 +247,9 @@ export const AccountPage = () => {
       ? "Quản trị viên (Platform Admin)"
       : user.role === "Organizer"
         ? "Ban tổ chức (Organizer)"
-        : "Khách hàng (Customer)";
+        : user.role === "CheckInStaff"
+          ? "Nhân viên check-in (Check-in staff)"
+          : "Khách hàng (Customer)";
 
   const passwordFields: {
     key: "current" | "next" | "confirm";

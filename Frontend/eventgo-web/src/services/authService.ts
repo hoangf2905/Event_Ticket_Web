@@ -7,6 +7,8 @@ export interface AuthUserResponse {
   phoneNumber?: string | null;
   systemRoles: string[];
   createdAt: string;
+  /** Còn dùng mật khẩu tạm do Admin cấp (UC01 luồng 6C). */
+  mustChangePassword?: boolean;
 }
 
 export interface UpdateProfilePayload {

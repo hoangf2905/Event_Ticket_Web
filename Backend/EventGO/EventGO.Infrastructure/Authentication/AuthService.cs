@@ -194,10 +194,18 @@ public sealed class AuthService : IAuthService
             return AuthOperationResult.Failure(InvalidResetMessage);
         }
 
+        // Người dùng đã tự chọn mật khẩu mới: không còn dùng mật khẩu tạm.
+        // Identity lưu cờ cùng mật khẩu mới; thất bại thì trả lại giá trị cũ.
+        var mustChangePassword = user.MustChangePassword;
+        user.MustChangePassword = false;
         var result = await _userManager.ResetPasswordAsync(
             user,
             request.Token,
             request.NewPassword);
+        if (!result.Succeeded)
+        {
+            user.MustChangePassword = mustChangePassword;
+        }
 
         if (result.Succeeded)
         {
@@ -230,10 +238,18 @@ public sealed class AuthService : IAuthService
             return AuthOperationResult.Failure("Không thể đổi mật khẩu.");
         }
 
+        // UC01 luồng 6C: đổi mật khẩu tạm xong thì dùng hệ thống bình thường.
+        // Identity lưu cờ cùng mật khẩu mới; thất bại thì trả lại giá trị cũ.
+        var mustChangePassword = user.MustChangePassword;
+        user.MustChangePassword = false;
         var result = await _userManager.ChangePasswordAsync(
             user,
             request.CurrentPassword,
             request.NewPassword);
+        if (!result.Succeeded)
+        {
+            user.MustChangePassword = mustChangePassword;
+        }
 
         if (result.Succeeded)
         {
@@ -312,7 +328,8 @@ public sealed class AuthService : IAuthService
             Email = user.Email ?? string.Empty,
             PhoneNumber = user.PhoneNumber,
             SystemRoles = roles.Order(StringComparer.Ordinal).ToArray(),
-            CreatedAt = user.CreatedAt
+            CreatedAt = user.CreatedAt,
+            MustChangePassword = user.MustChangePassword
         };
     }
 

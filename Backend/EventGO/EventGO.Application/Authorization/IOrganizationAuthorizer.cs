@@ -28,7 +28,8 @@ public interface IOrganizationAuthorizer
 
     /// <summary>
     /// Id phân công soát vé còn hiệu lực của user cho sự kiện, hoặc null.
-    /// Phân công chỉ hợp lệ khi membership và tổ chức đều còn hoạt động.
+    /// Hợp lệ khi tài khoản đang hoạt động, có vai CheckInStaff và tổ chức
+    /// sở hữu sự kiện còn hoạt động (UC20, UC21).
     /// </summary>
     Task<Guid?> GetActiveStaffAssignmentIdAsync(
         Guid eventId,

@@ -3,7 +3,6 @@ import {
     LayoutDashboard,
     Ticket,
     CalendarPlus,
-    ScanLine,
     ArrowLeft,
 } from 'lucide-react';
 
@@ -15,7 +14,6 @@ export const Sidebar = () => {
         { label: 'Tổng quan Dashboard', path: '/organizer', icon: LayoutDashboard, exact: true },
         { label: 'Sự kiện của tôi', path: '/organizer/events', icon: Ticket },
         { label: 'Tạo sự kiện mới', path: '/organizer/create-event', icon: CalendarPlus },
-        { label: 'Soát vé (Check-in)', path: '/organizer/check-in', icon: ScanLine },
     ];
 
     return (

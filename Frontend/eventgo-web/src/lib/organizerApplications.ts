@@ -23,14 +23,19 @@ export function applicationView(latest: ApplicationState | null): ApplicationVie
 export function applicantRoleBadge(systemRoles: string[]): string | null {
   if (systemRoles.includes("PlatformAdmin")) return "Đã là Admin";
   if (systemRoles.includes("Organizer")) return "Đã là Ban tổ chức";
+  if (systemRoles.includes("CheckInStaff")) return "Đã là Nhân viên check-in";
   return null;
 }
 
-/** Duyệt gán vai Ban tổ chức nên không áp dụng cho tài khoản Admin (BR12). */
+/**
+ * Duyệt gán vai Ban tổ chức nên không áp dụng cho tài khoản Admin hay Nhân viên
+ * check-in (BR12: mỗi tài khoản một vai; server cũng từ chối).
+ */
 export function canApprove(application: ApplicationState): boolean {
   return (
     application.status === "Pending" &&
-    !application.applicantSystemRoles.includes("PlatformAdmin")
+    !application.applicantSystemRoles.includes("PlatformAdmin") &&
+    !application.applicantSystemRoles.includes("CheckInStaff")
   );
 }
 
