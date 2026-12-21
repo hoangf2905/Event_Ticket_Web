@@ -205,6 +205,7 @@ public static class DependencyInjection
         services.AddScoped<IEventCategoryService, EventCategoryService>();
         services.AddScoped<IEventReviewService, EventReviewService>();
         services.AddScoped<IEventApprovalNotifier, SmtpEventApprovalNotifier>();
+        services.AddScoped<IEventChangeNotifier, SmtpEventChangeNotifier>();
         services.AddOptions<EventApprovalOptions>()
             .Bind(configuration.GetSection(EventApprovalOptions.SectionName));
         services
