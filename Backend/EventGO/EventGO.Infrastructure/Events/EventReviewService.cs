@@ -4,6 +4,7 @@ using EventGO.Domain.Entities;
 using EventGO.Domain.Enums;
 using EventGO.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace EventGO.Infrastructure.Events;
 
@@ -14,15 +15,21 @@ public sealed class EventReviewService : IEventReviewService
     private readonly EventGoDbContext _dbContext;
     private readonly TimeProvider _timeProvider;
     private readonly IAdminAuditLogger _auditLogger;
+    private readonly IEventApprovalNotifier _notifier;
+    private readonly ILogger<EventReviewService> _logger;
 
     public EventReviewService(
         EventGoDbContext dbContext,
         TimeProvider timeProvider,
-        IAdminAuditLogger auditLogger)
+        IAdminAuditLogger auditLogger,
+        IEventApprovalNotifier notifier,
+        ILogger<EventReviewService> logger)
     {
         _dbContext = dbContext;
         _timeProvider = timeProvider;
         _auditLogger = auditLogger;
+        _notifier = notifier;
+        _logger = logger;
     }
 
     public async Task<List<ManagedEventResponse>> GetForReviewAsync(
@@ -176,7 +183,65 @@ public sealed class EventReviewService : IEventReviewService
             new { status = evt.Status.ToString(), lastReviewNote = note },
             evt.Status == EventStatus.Rejected ? note : null);
 
-        return await SaveAndLoadAsync(evt, cancellationToken);
+        var saved = await SaveAndLoadAsync(evt, cancellationToken);
+        if (saved.Data is not null)
+        {
+            await NotifyOrganizerAsync(evt, note, cancellationToken);
+        }
+
+        return saved;
+    }
+
+    /// <summary>
+    /// FR50, UC23: sau khi lưu xong, báo kết quả duyệt cho Owner/Manager còn
+    /// hoạt động của tổ chức. Lỗi gửi chỉ ghi log, không đổi kết quả (NFR12).
+    /// </summary>
+    private async Task NotifyOrganizerAsync(
+        Event evt,
+        string note,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var organizationName = await _dbContext.Organizations
+                .AsNoTracking()
+                .Where(x => x.Id == evt.OrganizationId)
+                .Select(x => x.Name)
+                .SingleAsync(cancellationToken);
+
+            var recipients = (await (
+                    from member in _dbContext.OrganizationMembers.AsNoTracking()
+                    join user in _dbContext.Users.AsNoTracking()
+                        on member.UserId equals user.Id
+                    where member.OrganizationId == evt.OrganizationId
+                        && member.IsActive
+                        && user.IsActive
+                        && (member.Role == OrganizationMemberRole.Owner
+                            || member.Role == OrganizationMemberRole.Manager)
+                        && user.Email != null
+                        && user.Email != ""
+                    select user.Email!)
+                .ToListAsync(cancellationToken))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            await _notifier.NotifyOrganizerAsync(
+                new EventReviewedNotification(
+                    evt.Id,
+                    evt.Title,
+                    organizationName,
+                    evt.Status == EventStatus.Rejected ? "Rejected" : "Approved",
+                    note,
+                    recipients),
+                cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            _logger.LogError(
+                exception,
+                "Không gửi được thông báo kết quả duyệt sự kiện {EventId} cho Ban tổ chức.",
+                evt.Id);
+        }
     }
 
     public async Task<EventResult<HideEventResponse>> HideAsync(

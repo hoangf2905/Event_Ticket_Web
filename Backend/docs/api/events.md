@@ -276,3 +276,12 @@ On each submission and resubmission:
    - If SMTP is not configured, no email is sent, but the event still appears
      in the pending list.
    - Email failures are logged and never fail the request.
+
+## Organizer notification (FR50, UC23)
+
+After an admin approves or rejects an event, and the change is saved, one BCC
+email goes to every active `Owner`/`Manager` of the event's organization (the
+member and the account must both be active). It states the decision and the
+admin's note (the rejection reason, or the approval note, default
+`Đã duyệt.`). It uses the same SMTP settings as above; failures are logged and
+never fail the request. Hiding an event (`/hide`) sends nothing.

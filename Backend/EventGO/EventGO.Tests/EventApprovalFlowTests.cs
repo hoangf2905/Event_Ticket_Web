@@ -320,6 +320,83 @@ public sealed class EventApprovalFlowTests : IAsyncLifetime
 
     // ───────────────────────── Helpers ─────────────────────────
 
+    [Fact]
+    public async Task Approve_and_reject_notify_organizer_owner_and_managers()
+    {
+        var (ownerToken, ownerEmail) = await CreateUserAsync("owner", SystemRoles.Organizer);
+        var organizationId = (await ReadJsonAsync(await SendAsync(
+                HttpMethod.Post,
+                "/api/organizations",
+                ownerToken,
+                new
+                {
+                    name = "CLB Âm nhạc",
+                    contactEmail = "clb@example.com",
+                    contactPhone = "0900000000",
+                    address = "Hà Nội"
+                })))
+            .GetProperty("id").GetGuid();
+
+        var (_, managerEmail) = await CreateUserAsync("manager", SystemRoles.Organizer);
+        var (_, staffEmail) = await CreateUserAsync("staff");
+        var (_, lockedManagerEmail) = await CreateUserAsync("locked-manager", SystemRoles.Organizer);
+        foreach (var (email, role) in new[] { (managerEmail, 2), (staffEmail, 3), (lockedManagerEmail, 2) })
+        {
+            Assert.Equal(HttpStatusCode.Created, (await SendAsync(
+                HttpMethod.Post,
+                $"/api/organizations/{organizationId}/members",
+                ownerToken,
+                new { email, role })).StatusCode);
+        }
+
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<EventGoDbContext>();
+            var lockedId = await db.Users.Where(x => x.Email == lockedManagerEmail).Select(x => x.Id).SingleAsync();
+            var membership = await db.OrganizationMembers.SingleAsync(
+                x => x.OrganizationId == organizationId && x.UserId == lockedId);
+            membership.IsActive = false;
+            await db.SaveChangesAsync();
+        }
+
+        var approvedId = (await ReadJsonAsync(await SendAsync(HttpMethod.Post, "/api/events", ownerToken,
+            EventRequest("Đêm nhạc mùa đông", organizationId: organizationId)))).GetProperty("id").GetGuid();
+        var rejectedId = (await ReadJsonAsync(await SendAsync(HttpMethod.Post, "/api/events", ownerToken,
+            EventRequest("Hội chợ sách", organizationId: organizationId)))).GetProperty("id").GetGuid();
+        var (adminToken, _) = await CreateUserAsync("admin", SystemRoles.PlatformAdmin);
+        Assert.Empty(_notifier.Reviewed);
+
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(HttpMethod.Post,
+            $"/api/admin/events/{approvedId}/approve", adminToken, new { note = "Hồ sơ đầy đủ" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(HttpMethod.Post,
+            $"/api/admin/events/{rejectedId}/reject", adminToken, new { note = "Thiếu ảnh bìa" })).StatusCode);
+
+        var expectedRecipients = new[] { ownerEmail, managerEmail }.Order(StringComparer.OrdinalIgnoreCase).ToArray();
+        Assert.Collection(
+            _notifier.Reviewed,
+            approved =>
+            {
+                Assert.Equal(approvedId, approved.EventId);
+                Assert.Equal("Đêm nhạc mùa đông", approved.Title);
+                Assert.Equal("CLB Âm nhạc", approved.OrganizationName);
+                Assert.Equal("Approved", approved.Decision);
+                Assert.Equal("Hồ sơ đầy đủ", approved.Note);
+                Assert.Equal(expectedRecipients, approved.RecipientEmails.Order(StringComparer.OrdinalIgnoreCase));
+            },
+            rejected =>
+            {
+                Assert.Equal(rejectedId, rejected.EventId);
+                Assert.Equal("Rejected", rejected.Decision);
+                Assert.Equal("Thiếu ảnh bìa", rejected.Note);
+                Assert.Equal(expectedRecipients, rejected.RecipientEmails.Order(StringComparer.OrdinalIgnoreCase));
+            });
+
+        // UC23 4B: ẩn sự kiện không gửi thông báo kết quả duyệt.
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(HttpMethod.Post,
+            $"/api/admin/events/{approvedId}/hide", adminToken, new { note = "Vi phạm" })).StatusCode);
+        Assert.Equal(2, _notifier.Reviewed.Count);
+    }
+
     private static object EventRequest(
         string title,
         Guid? organizationId = null,
@@ -407,6 +484,18 @@ internal sealed class CapturingEventApprovalNotifier : IEventApprovalNotifier
         CancellationToken cancellationToken = default)
     {
         _notifications.Enqueue(notification);
+        return Task.CompletedTask;
+    }
+
+    private readonly ConcurrentQueue<EventReviewedNotification> _reviewed = new();
+
+    public IReadOnlyList<EventReviewedNotification> Reviewed => _reviewed.ToList();
+
+    public Task NotifyOrganizerAsync(
+        EventReviewedNotification notification,
+        CancellationToken cancellationToken = default)
+    {
+        _reviewed.Enqueue(notification);
         return Task.CompletedTask;
     }
 }

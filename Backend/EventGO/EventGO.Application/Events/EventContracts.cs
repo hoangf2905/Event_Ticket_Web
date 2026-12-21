@@ -472,12 +472,29 @@ public sealed record EventSubmittedNotification(
     bool IsResubmission);
 
 /// <summary>
-/// Báo cho PlatformAdmin khi có sự kiện cần duyệt.
-/// Lỗi gửi thông báo không được làm hỏng thao tác tạo/sửa sự kiện.
+/// Kết quả kiểm duyệt gửi cho Ban tổ chức (FR50, UC23 hậu điều kiện).
+/// Decision là "Approved" hoặc "Rejected". Người nhận: Owner/Manager còn
+/// hoạt động của tổ chức sở hữu sự kiện.
+/// </summary>
+public sealed record EventReviewedNotification(
+    Guid EventId,
+    string Title,
+    string OrganizationName,
+    string Decision,
+    string? Note,
+    IReadOnlyList<string> RecipientEmails);
+
+/// <summary>
+/// Báo cho PlatformAdmin khi có sự kiện cần duyệt, và báo kết quả duyệt cho
+/// Ban tổ chức. Lỗi gửi thông báo không được làm hỏng thao tác (NFR12).
 /// </summary>
 public interface IEventApprovalNotifier
 {
     Task NotifyAdminsAsync(
         EventSubmittedNotification notification,
+        CancellationToken cancellationToken = default);
+
+    Task NotifyOrganizerAsync(
+        EventReviewedNotification notification,
         CancellationToken cancellationToken = default);
 }

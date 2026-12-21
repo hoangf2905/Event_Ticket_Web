@@ -114,6 +114,90 @@ public sealed class SmtpEventApprovalNotifier : IEventApprovalNotifier
         }
     }
 
+    /// <summary>
+    /// FR50, UC23: báo kết quả duyệt cho Owner/Manager của tổ chức. Mỗi người
+    /// nhận một bản riêng (BCC) để không lộ email của nhau.
+    /// </summary>
+    public async Task NotifyOrganizerAsync(
+        EventReviewedNotification notification,
+        CancellationToken cancellationToken = default)
+    {
+        if (!_smtp.IsSmtpConfigured())
+        {
+            _logger.LogInformation(
+                "Chưa cấu hình SMTP: kết quả duyệt sự kiện {EventId} chỉ hiển thị " +
+                "trong trang quản lý sự kiện của Ban tổ chức, không gửi email.",
+                notification.EventId);
+            return;
+        }
+
+        if (notification.RecipientEmails.Count == 0)
+        {
+            _logger.LogWarning(
+                "Sự kiện {EventId} không có Owner/Manager nào có email để báo kết quả duyệt.",
+                notification.EventId);
+            return;
+        }
+
+        try
+        {
+            var approved = notification.Decision == "Approved";
+            using var message = new MailMessage
+            {
+                From = new MailAddress(_smtp.FromAddress, _smtp.FromName),
+                Subject = approved
+                    ? $"[EventGO] Sự kiện đã được duyệt: {notification.Title}"
+                    : $"[EventGO] Sự kiện bị từ chối: {notification.Title}",
+                Body = BuildReviewedBody(notification, approved),
+                IsBodyHtml = false
+            };
+
+            message.To.Add(new MailAddress(_smtp.FromAddress, _smtp.FromName));
+            foreach (var email in notification.RecipientEmails)
+            {
+                message.Bcc.Add(email);
+            }
+
+            using var client = new SmtpClient(_smtp.Host, _smtp.Port)
+            {
+                EnableSsl = _smtp.EnableSsl
+            };
+
+            if (!string.IsNullOrWhiteSpace(_smtp.UserName))
+            {
+                client.Credentials = new NetworkCredential(
+                    _smtp.UserName,
+                    _smtp.Password);
+            }
+
+            await client.SendMailAsync(message, cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            _logger.LogError(
+                exception,
+                "Không gửi được email báo kết quả duyệt sự kiện {EventId}.",
+                notification.EventId);
+        }
+    }
+
+    private static string BuildReviewedBody(EventReviewedNotification notification, bool approved)
+    {
+        var lines = new List<string>
+        {
+            approved
+                ? "Sự kiện của bạn đã được duyệt và đang được công khai, mở bán theo thời gian mở bán đã đặt."
+                : "Sự kiện của bạn bị từ chối. Vui lòng chỉnh sửa theo lý do bên dưới và gửi duyệt lại.",
+            string.Empty,
+            $"Tên sự kiện: {notification.Title}",
+            $"Ban tổ chức: {notification.OrganizationName}",
+            approved ? $"Ghi chú của Admin: {notification.Note}" : $"Lý do: {notification.Note}",
+            $"Mã sự kiện: {notification.EventId}"
+        };
+
+        return string.Join(Environment.NewLine, lines);
+    }
+
     private string BuildBody(EventSubmittedNotification notification)
     {
         var lines = new List<string>
