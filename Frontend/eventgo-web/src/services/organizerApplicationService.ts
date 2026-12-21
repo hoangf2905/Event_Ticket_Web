@@ -1,7 +1,8 @@
-import { api } from "./api";
+import { api, apiWithHeaders } from "./api";
 import type {
   OrganizerApplicationResponse,
   OrganizerApplicationStatus,
+  PagedResult,
   SubmitOrganizerApplicationPayload,
 } from "../types";
 
@@ -20,12 +21,24 @@ export function getMyOrganizerApplications(): Promise<OrganizerApplicationRespon
   return api<OrganizerApplicationResponse[]>("/organizer-applications/mine");
 }
 
-/** FR66: danh sách cho Admin, mặc định Chờ duyệt. */
-export function getOrganizerApplicationsForReview(
-  status?: OrganizerApplicationStatus,
-): Promise<OrganizerApplicationResponse[]> {
-  const query = status ? `?status=${encodeURIComponent(status)}` : "";
-  return api<OrganizerApplicationResponse[]>(`/admin/organizer-applications${query}`);
+/** FR66: một trang danh sách cho Admin (NFR10), tổng số lấy từ header X-Total-Count. */
+export async function getOrganizerApplicationsForReview(
+  status: OrganizerApplicationStatus,
+  page: number,
+  pageSize: number,
+): Promise<PagedResult<OrganizerApplicationResponse>> {
+  const query = new URLSearchParams({
+    status,
+    page: String(page),
+    pageSize: String(pageSize),
+  });
+  const { data, headers } = await apiWithHeaders<OrganizerApplicationResponse[]>(
+    `/admin/organizer-applications?${query}`,
+  );
+  return {
+    items: data,
+    totalCount: Number(headers.get("X-Total-Count") ?? data.length),
+  };
 }
 
 export function approveOrganizerApplication(

@@ -3,10 +3,17 @@ import {
   AlertCircle,
   Check,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Loader2,
   RefreshCw,
   X,
 } from "lucide-react";
+import {
+  applicantRoleBadge,
+  canApprove,
+  totalPages,
+} from "../../lib/organizerApplications";
 import { ApiError } from "../../services/api";
 import {
   approveOrganizerApplication,
@@ -28,6 +35,65 @@ function formatVietnamTime(value: string): string {
     month: "2-digit",
     year: "numeric",
   });
+}
+
+const PAGE_SIZE = 20;
+
+/** UC22 bước 5: Admin xác nhận trước khi duyệt, có thể kèm ghi chú. */
+function ApproveModal({
+  application,
+  onConfirm,
+  onCancel,
+}: {
+  application: OrganizerApplicationResponse;
+  onConfirm: (note: string) => void;
+  onCancel: () => void;
+}) {
+  const [note, setNote] = useState("");
+  const badge = applicantRoleBadge(application.applicantSystemRoles);
+  return (
+    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+      <div className="bg-[#151c24] border border-emerald-900/50 rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl">
+        <h2 className="text-base font-bold text-white">Duyệt yêu cầu Ban tổ chức</h2>
+        <p className="text-xs text-slate-400">
+          <span className="text-white font-semibold">{application.organizationName}</span>
+          {" "}({application.applicantEmail})
+          <br />
+          Tài khoản sẽ có vai Ban tổ chức và tổ chức được tạo theo thông tin trong yêu cầu.
+          {badge && (
+            <>
+              <br />
+              <span className="text-amber-400">
+                {badge}: duyệt chỉ cập nhật thông tin tổ chức.
+              </span>
+            </>
+          )}
+        </p>
+        <textarea
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          placeholder="Ghi chú (không bắt buộc)…"
+          rows={3}
+          maxLength={2000}
+          className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white resize-none focus:outline-none focus:border-emerald-500"
+        />
+        <div className="flex gap-2 justify-end">
+          <button
+            onClick={onCancel}
+            className="px-4 py-2 text-xs rounded-lg bg-slate-800 hover:bg-slate-700 text-white"
+          >
+            Hủy
+          </button>
+          <button
+            onClick={() => onConfirm(note.trim())}
+            className="px-4 py-2 text-xs rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-400 border border-emerald-500/30 font-semibold"
+          >
+            Xác nhận duyệt
+          </button>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 function RejectModal({
@@ -84,18 +150,31 @@ export const OrganizerApplicationPage = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [processingId, setProcessingId] = useState<string | null>(null);
+  const [approveTarget, setApproveTarget] = useState<OrganizerApplicationResponse | null>(null);
   const [rejectTarget, setRejectTarget] = useState<OrganizerApplicationResponse | null>(null);
   const [statusFilter, setStatusFilter] = useState<OrganizerApplicationStatus>("Pending");
+  const [page, setPage] = useState(1);
+  const [totalCount, setTotalCount] = useState(0);
   const [notice, setNotice] = useState<{ type: "success" | "warning"; text: string } | null>(null);
 
+  // NFR10: mỗi lần chỉ tải một trang.
   const loadApplications = useCallback(() => {
     setLoading(true);
     setError(null);
-    getOrganizerApplicationsForReview(statusFilter)
-      .then(setApplications)
+    getOrganizerApplicationsForReview(statusFilter, page, PAGE_SIZE)
+      .then((result) => {
+        const pages = totalPages(result.totalCount, PAGE_SIZE);
+        // Trang hiện tại vừa hết mục (đã duyệt hết) → lùi về trang cuối còn dữ liệu.
+        if (result.items.length === 0 && page > pages) {
+          setPage(pages);
+          return;
+        }
+        setApplications(result.items);
+        setTotalCount(result.totalCount);
+      })
       .catch((err) => setError(err?.message ?? "Không thể tải dữ liệu."))
       .finally(() => setLoading(false));
-  }, [statusFilter]);
+  }, [statusFilter, page]);
 
   useEffect(() => {
     loadApplications();
@@ -110,12 +189,15 @@ export const OrganizerApplicationPage = () => {
     }
   };
 
-  const handleApprove = async (application: OrganizerApplicationResponse) => {
+  const handleApproveConfirm = async (note: string) => {
+    if (!approveTarget) return;
+    const application = approveTarget;
+    setApproveTarget(null);
     setProcessingId(application.id);
     setNotice(null);
     try {
-      await approveOrganizerApplication(application.id);
-      setApplications((prev) => prev.filter((x) => x.id !== application.id));
+      await approveOrganizerApplication(application.id, note);
+      loadApplications();
       setNotice({
         type: "success",
         text: `Đã duyệt "${application.organizationName}". ${application.applicantName} có vai Ban tổ chức từ lần đăng nhập hoặc làm mới phiên kế tiếp.`,
@@ -135,7 +217,7 @@ export const OrganizerApplicationPage = () => {
     setNotice(null);
     try {
       await rejectOrganizerApplication(target.id, note);
-      setApplications((prev) => prev.filter((x) => x.id !== target.id));
+      loadApplications();
       setNotice({ type: "success", text: `Đã từ chối "${target.organizationName}".` });
     } catch (err: unknown) {
       handleFailure(err, "Không thể từ chối yêu cầu.");
@@ -156,7 +238,10 @@ export const OrganizerApplicationPage = () => {
         <div className="flex items-center gap-2">
           <select
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as OrganizerApplicationStatus)}
+            onChange={(e) => {
+              setStatusFilter(e.target.value as OrganizerApplicationStatus);
+              setPage(1);
+            }}
             className="bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-emerald-500"
           >
             <option value="Pending">Chờ duyệt</option>
@@ -242,6 +327,11 @@ export const OrganizerApplicationPage = () => {
                       <td className="py-3.5 px-4">
                         <p className="font-medium text-white">{a.applicantName}</p>
                         <p className="text-slate-500 text-[10px]">{a.applicantEmail}</p>
+                        {applicantRoleBadge(a.applicantSystemRoles) && (
+                          <span className="inline-block mt-1 px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-400 border border-amber-500/20 text-[10px]">
+                            {applicantRoleBadge(a.applicantSystemRoles)}
+                          </span>
+                        )}
                       </td>
                       <td className="py-3.5 px-4">
                         <p>{a.contactEmail}</p>
@@ -266,8 +356,13 @@ export const OrganizerApplicationPage = () => {
                         {a.status === "Pending" ? (
                           <>
                             <button
-                              disabled={processingId === a.id}
-                              onClick={() => handleApprove(a)}
+                              disabled={processingId === a.id || !canApprove(a)}
+                              onClick={() => setApproveTarget(a)}
+                              title={
+                                canApprove(a)
+                                  ? undefined
+                                  : "Tài khoản Admin không nhận vai Ban tổ chức (mỗi tài khoản một vai). Hãy từ chối kèm lý do."
+                              }
                               className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20 border border-emerald-500/20 text-xs font-semibold disabled:opacity-50"
                             >
                               {processingId === a.id ? (
@@ -297,7 +392,40 @@ export const OrganizerApplicationPage = () => {
               </table>
             </div>
           )}
+          {totalCount > PAGE_SIZE && (
+            <div className="flex items-center justify-between px-4 py-3 border-t border-slate-800 text-xs text-slate-400">
+              <span>
+                Trang {page}/{totalPages(totalCount, PAGE_SIZE)} · {totalCount} yêu cầu
+              </span>
+              <div className="flex gap-2">
+                <button
+                  disabled={page <= 1}
+                  onClick={() => setPage((p) => p - 1)}
+                  className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40"
+                  title="Trang trước"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <button
+                  disabled={page >= totalPages(totalCount, PAGE_SIZE)}
+                  onClick={() => setPage((p) => p + 1)}
+                  className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40"
+                  title="Trang sau"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          )}
         </div>
+      )}
+
+      {approveTarget && (
+        <ApproveModal
+          application={approveTarget}
+          onConfirm={handleApproveConfirm}
+          onCancel={() => setApproveTarget(null)}
+        />
       )}
 
       {rejectTarget && (

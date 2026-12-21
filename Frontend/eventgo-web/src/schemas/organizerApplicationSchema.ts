@@ -20,7 +20,7 @@ export const organizerApplicationSchema = z.object({
   description: z
     .string()
     .trim()
-    .min(20, "Mô tả cần ít nhất 20 ký tự để Admin xét duyệt.")
+    .min(1, "Vui lòng nhập mô tả tổ chức.")
     .max(2000, "Mô tả không được vượt quá 2000 ký tự."),
 });
 

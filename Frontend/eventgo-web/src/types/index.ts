@@ -344,6 +344,28 @@ export interface OrganizerApplicationResponse {
   reviewNote: string | null;
   createdAt: string;
   reviewedAt: string | null;
+  /** Vai hệ thống hiện tại của người nộp (Customer, Organizer, PlatformAdmin) */
+  applicantSystemRoles: string[];
+}
+
+/** Một trang danh sách kèm tổng số (header X-Total-Count), NFR10 */
+export interface PagedResult<T> {
+  items: T[];
+  totalCount: number;
+}
+
+/** Tổ chức của tôi (GET /api/organizations/mine) */
+export interface MyOrganizationResponse {
+  id: string;
+  name: string;
+  description: string;
+  contactEmail: string;
+  contactPhone: string;
+  address: string;
+  myRole: "Owner" | "Manager" | "Staff";
+  /** Tổ chức cá nhân: tạo từ yêu cầu BTC đã duyệt, nhận sự kiện không chỉ định tổ chức */
+  isPersonal: boolean;
+  createdAt: string;
 }
 
 export interface SubmitOrganizerApplicationPayload {

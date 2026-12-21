@@ -28,10 +28,13 @@ export const LoginPage = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const locationState = location.state as {
-    from?: { pathname: string };
+    from?: { pathname: string; search?: string; hash?: string };
     email?: string;
   } | null;
-  const from = locationState?.from?.pathname;
+  // Giữ cả query và hash (vd. /account#organizer-application) khi quay lại trang đích.
+  const from = locationState?.from
+    ? `${locationState.from.pathname}${locationState.from.search ?? ""}${locationState.from.hash ?? ""}`
+    : undefined;
   const initialEmail = locationState?.email ?? "";
   const { login } = useAuthStore();
   const [showPassword, setShowPassword] = useState(false);

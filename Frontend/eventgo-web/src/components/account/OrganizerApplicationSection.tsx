@@ -24,6 +24,7 @@ import {
 } from "../../schemas/organizerApplicationSchema";
 import { useAuthStore } from "../../stores/useAuthStore";
 import { roleFromSystemRoles } from "../../lib/roles";
+import { applicationView } from "../../lib/organizerApplications";
 import type { OrganizerApplicationResponse } from "../../types";
 
 export const ORGANIZER_APPLICATION_ANCHOR = "organizer-application";
@@ -45,8 +46,9 @@ const inputClass =
 
 /**
  * FR10, UC04 luồng 3B: Khách hàng đăng ký làm Ban tổ chức và theo dõi kết quả.
- * Hiển thị theo yêu cầu mới nhất: chưa có hoặc bị từ chối thì hiện form,
- * đang chờ thì hiện trạng thái, được duyệt thì cho vào kênh Ban tổ chức.
+ * Hiển thị theo yêu cầu mới nhất (xem applicationView): chưa có, bị từ chối hoặc
+ * đã bị Admin thu hồi vai thì hiện form; đang chờ thì hiện trạng thái;
+ * được duyệt và đang có vai thì cho vào kênh Ban tổ chức.
  */
 export function OrganizerApplicationSection() {
   const navigate = useNavigate();
@@ -81,8 +83,9 @@ export function OrganizerApplicationSection() {
       const applications = await getMyOrganizerApplications();
       const newest = applications[0] ?? null;
       setLatest(newest);
-      // Bị từ chối: điền lại thông tin cũ để người dùng sửa theo lý do rồi gửi lại.
-      if (newest?.status === "Rejected") {
+      // Bị từ chối hoặc bị thu hồi vai: điền lại thông tin cũ để sửa rồi gửi lại.
+      const view = applicationView(newest);
+      if (newest && (view === "rejected" || view === "revoked")) {
         reset({
           organizationName: newest.organizationName,
           contactEmail: newest.contactEmail,
@@ -148,6 +151,8 @@ export function OrganizerApplicationSection() {
     }
   };
 
+  const view = applicationView(latest);
+
   return (
     <section
       id={ORGANIZER_APPLICATION_ANCHOR}
@@ -172,7 +177,7 @@ export function OrganizerApplicationSection() {
           <AlertCircle className="w-4 h-4" />
           <span>{loadError}</span>
         </div>
-      ) : latest?.status === "Pending" ? (
+      ) : latest && view === "pending" ? (
         <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 space-y-2">
           <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-400">
             <Clock className="w-3.5 h-3.5" />
@@ -183,7 +188,7 @@ export function OrganizerApplicationSection() {
             Gửi lúc {formatVietnamTime(latest.createdAt)}. Bạn sẽ nhận email khi Admin xử lý xong.
           </p>
         </div>
-      ) : latest?.status === "Approved" ? (
+      ) : latest && view === "approved" ? (
         <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 space-y-3">
           <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-400">
             <CheckCircle2 className="w-3.5 h-3.5" />
@@ -205,7 +210,17 @@ export function OrganizerApplicationSection() {
         </div>
       ) : (
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
-          {latest?.status === "Rejected" && (
+          {view === "revoked" && (
+            <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-xs space-y-1">
+              <p className="font-semibold text-amber-400">Tài khoản hiện không có vai Ban tổ chức</p>
+              <p className="text-slate-300">
+                Yêu cầu cho <span className="font-semibold text-white">{latest?.organizationName}</span> từng
+                được duyệt nhưng Admin đã đổi vai tài khoản về Khách hàng.
+              </p>
+              <p className="text-slate-400">Bạn có thể kiểm tra lại thông tin bên dưới và gửi yêu cầu mới.</p>
+            </div>
+          )}
+          {view === "rejected" && latest && (
             <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-xs space-y-1">
               <p className="font-semibold text-red-400">Yêu cầu trước bị từ chối</p>
               <p className="text-slate-300 whitespace-pre-line">Lý do: {latest.reviewNote}</p>
@@ -257,7 +272,7 @@ export function OrganizerApplicationSection() {
               className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition-colors disabled:opacity-50"
             >
               {isSubmitting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
-              <span>{isSubmitting ? "Đang gửi…" : latest?.status === "Rejected" ? "Gửi lại yêu cầu" : "Gửi yêu cầu"}</span>
+              <span>{isSubmitting ? "Đang gửi…" : view === "form" ? "Gửi yêu cầu" : "Gửi lại yêu cầu"}</span>
             </button>
           </div>
         </form>

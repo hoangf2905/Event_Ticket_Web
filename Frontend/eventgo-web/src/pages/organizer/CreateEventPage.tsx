@@ -34,6 +34,7 @@ import {
   validateImageFile,
   MAX_DETAIL_IMAGES,
 } from "../../services/fileService";
+import { getMyOrganizations } from "../../services/organizationService";
 import type {
   EventCategoryResponse,
   EventImageRequest,
@@ -104,6 +105,9 @@ export const CreateEventPage = () => {
   const [categoryId, setCategoryId] = useState("");
   const [organizerName, setOrganizerName] = useState("");
   const [organizerInfo, setOrganizerInfo] = useState("");
+  // FR13, UC14: sự kiện thuộc tổ chức cá nhân tạo khi Admin duyệt yêu cầu BTC.
+  // Đã có thì chỉ hiển thị tên, không nhập lại; chưa có (tài khoản BTC cũ) thì nhập như trước.
+  const [personalOrganizationName, setPersonalOrganizationName] = useState<string | null>(null);
   const [addressType, setAddressType] = useState<"Offline" | "Online">("Offline");
   const [venueName, setVenueName] = useState("");
   const [city, setCity] = useState("TP. Hồ Chí Minh");
@@ -150,6 +154,22 @@ export const CreateEventPage = () => {
     ];
     previewUrlsRef.current = urls;
   }, [coverImage, detailImages]);
+
+  useEffect(() => {
+    if (isEdit) return;
+    let cancelled = false;
+    getMyOrganizations()
+      .then((organizations) => {
+        if (cancelled) return;
+        const personal = organizations.find((organization) => organization.isPersonal);
+        setPersonalOrganizationName(personal?.name ?? null);
+      })
+      // Không tải được thì vẫn cho nhập tên Ban tổ chức như cũ.
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [isEdit]);
 
   useEffect(() => {
     return () => {
@@ -411,7 +431,7 @@ export const CreateEventPage = () => {
       setErrorMsg("Vui lòng nhập đường link tham gia sự kiện trực tuyến.");
       return;
     }
-    if (!isEdit && !organizerName.trim()) {
+    if (!isEdit && !personalOrganizationName && !organizerName.trim()) {
       setErrorMsg("Vui lòng nhập tên Ban tổ chức.");
       return;
     }
@@ -538,8 +558,12 @@ export const CreateEventPage = () => {
           city: cityValue,
           startsAt: new Date(startsAt).toISOString(),
           endsAt: new Date(endsAt).toISOString(),
-          organizerName: organizerName.trim(),
-          organizerInfo: organizerInfo.trim() || organizerName.trim(),
+          ...(personalOrganizationName
+            ? {}
+            : {
+                organizerName: organizerName.trim(),
+                organizerInfo: organizerInfo.trim() || organizerName.trim(),
+              }),
           coverImageFileId,
           detailImages: payloadDetailImages,
           ticketTypes: payloadTicketTypes,
@@ -744,7 +768,27 @@ export const CreateEventPage = () => {
                 )}
               </div>
 
-              {!isEdit && (
+              {!isEdit && personalOrganizationName && (
+              <div>
+                <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                  Ban tổ chức
+                </label>
+                <div className="relative">
+                  <Building2 className="w-4 h-4 text-slate-500 absolute left-3.5 top-3" />
+                  <input
+                    type="text"
+                    value={personalOrganizationName}
+                    readOnly
+                    className="w-full bg-slate-900/50 border border-slate-800 rounded-xl pl-10 pr-4 py-2.5 text-sm text-slate-300 cursor-default focus:outline-none"
+                  />
+                </div>
+                <p className="text-[11px] text-slate-500 mt-1">
+                  Theo thông tin tổ chức Admin đã duyệt.
+                </p>
+              </div>
+              )}
+
+              {!isEdit && !personalOrganizationName && (
               <div>
                 <label className="block text-xs font-medium text-slate-300 mb-1.5">
                   Tên Ban tổ chức <span className="text-emerald-400">*</span>
@@ -764,7 +808,7 @@ export const CreateEventPage = () => {
               )}
             </div>
 
-            {!isEdit && (
+            {!isEdit && !personalOrganizationName && (
             <div>
               <label className="block text-xs font-medium text-slate-300 mb-1.5">
                 Giới thiệu Ban tổ chức (Tùy chọn)

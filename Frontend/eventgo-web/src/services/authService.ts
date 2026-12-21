@@ -27,12 +27,12 @@ export interface ResetPasswordPayload {
   confirmPassword: string;
 }
 
-/** Cập nhật thông tin hồ sơ cá nhân */
 /** Thông tin tài khoản hiện tại, gồm vai hệ thống mới nhất. */
 export function getCurrentUser(): Promise<AuthUserResponse> {
   return api<AuthUserResponse>("/auth/me");
 }
 
+/** Cập nhật thông tin hồ sơ cá nhân */
 export function updateProfile(
   payload: UpdateProfilePayload,
 ): Promise<AuthUserResponse> {
