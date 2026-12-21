@@ -216,7 +216,7 @@ public sealed class EventCategoryApiTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, (await SetStatusAsync(adminToken, sportsId, false)).StatusCode);
 
         // Không tạo được sự kiện mới với category đã tắt.
-        var userToken = await LoginNewUserAsync("creator");
+        var userToken = await LoginNewUserAsync("creator", SystemRoles.Organizer);
         var eventWithDisabledCategory = await SendAsync(HttpMethod.Post, "/api/events", userToken,
             EventRequest(sportsId));
         Assert.Equal(HttpStatusCode.BadRequest, eventWithDisabledCategory.StatusCode);
@@ -276,7 +276,8 @@ public sealed class EventCategoryApiTests : IAsyncLifetime
             password = "weakpassword",
             confirmPassword = "weakpassword"
         });
-        var eventMulti = await SendAsync(HttpMethod.Post, "/api/events", adminToken,
+        var organizerToken = await LoginNewUserAsync("organizer", SystemRoles.Organizer);
+        var eventMulti = await SendAsync(HttpMethod.Post, "/api/events", organizerToken,
             EventRequest(Guid.Parse(MusicCategoryId), startsInDays: -1));
         Assert.Equal(HttpStatusCode.BadRequest, existingMulti.StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, eventMulti.StatusCode);

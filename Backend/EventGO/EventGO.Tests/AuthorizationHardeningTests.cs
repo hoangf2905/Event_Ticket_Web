@@ -103,8 +103,10 @@ public sealed class AuthorizationHardeningTests : IAsyncLifetime
             HttpStatusCode.Forbidden,
             (await ValidateAsync(org.StaffToken, eventA, qrToken)).StatusCode);
 
-        // Người ngoài tổ chức không thấy sự kiện.
-        var outsiderToken = await CreateUserAndLoginAsync("outsider");
+        // Ban tổ chức ngoài tổ chức không thấy sự kiện.
+        var outsiderEmail = $"outsider-{Guid.NewGuid():N}@example.com";
+        await _factory.CreateUserAsync(outsiderEmail, ValidPassword, role: SystemRoles.Organizer);
+        var outsiderToken = await LoginAsync(outsiderEmail);
         Assert.Equal(
             HttpStatusCode.NotFound,
             (await SendAsync(HttpMethod.Get, $"/api/events/{eventA}/staff", outsiderToken)).StatusCode);
@@ -238,8 +240,9 @@ public sealed class AuthorizationHardeningTests : IAsyncLifetime
         Assert.Equal(
             HttpStatusCode.Forbidden,
             (await ValidateAsync(org.StaffToken, eventId, qrToken)).StatusCode);
+        // Nhân viên vai Khách hàng không xem được dữ liệu tổ chức (BR12).
         Assert.Equal(
-            HttpStatusCode.NotFound,
+            HttpStatusCode.Forbidden,
             (await SendAsync(
                 HttpMethod.Get,
                 $"/api/organizations/{org.OrganizationId}",
@@ -283,6 +286,11 @@ public sealed class AuthorizationHardeningTests : IAsyncLifetime
             HttpStatusCode.Conflict,
             (await ChangeRoleAsync(org.OwnerToken, org.OrganizationId, org.OwnerMemberId, 3)).StatusCode);
 
+        // BR13: nhân viên vai Khách hàng chưa lên Manager được khi chưa được duyệt làm BTC.
+        Assert.Equal(
+            HttpStatusCode.BadRequest,
+            (await ChangeRoleAsync(org.OwnerToken, org.OrganizationId, org.StaffMemberId, 2)).StatusCode);
+        await GrantOrganizerAsync(org.StaffMemberId);
         Assert.Equal(
             HttpStatusCode.OK,
             (await ChangeRoleAsync(org.OwnerToken, org.OrganizationId, org.StaffMemberId, 2)).StatusCode);
@@ -386,8 +394,8 @@ public sealed class AuthorizationHardeningTests : IAsyncLifetime
             HttpStatusCode.OK,
             (await SendAsync(HttpMethod.Get, "/api/tickets/mine", organizerToken)).StatusCode);
 
-        // Bị thu hồi Organizer: không tạo thêm tổ chức được,
-        // nhưng vẫn là Owner của tổ chức đã tạo.
+        // Bị thu hồi Organizer: không tạo thêm tổ chức, không xem/sửa dữ liệu tổ chức
+        // (BR12, BR13), nhưng tư cách Owner vẫn còn để khôi phục khi được duyệt lại.
         await SendAsync(
             HttpMethod.Put,
             $"/api/platform-admin/users/{user.Id}/system-role",
@@ -397,12 +405,14 @@ public sealed class AuthorizationHardeningTests : IAsyncLifetime
         Assert.Equal(
             HttpStatusCode.Forbidden,
             (await CreateOrganizationAsync(revokedToken)).StatusCode);
-        var stillOwner = await SendAsync(
-            HttpMethod.Get,
-            $"/api/organizations/{organizationId}",
-            revokedToken);
+        Assert.Equal(
+            HttpStatusCode.Forbidden,
+            (await SendAsync(HttpMethod.Get, $"/api/organizations/{organizationId}", revokedToken)).StatusCode);
+        var stillOwner = await SendAsync(HttpMethod.Get, "/api/organizations/mine", revokedToken);
         Assert.Equal(HttpStatusCode.OK, stillOwner.StatusCode);
-        Assert.Equal("Owner", (await ReadJsonAsync(stillOwner)).GetProperty("myRole").GetString());
+        var membership = Assert.Single((await ReadJsonAsync(stillOwner)).EnumerateArray());
+        Assert.Equal(organizationId, membership.GetProperty("id").GetGuid());
+        Assert.Equal("Owner", membership.GetProperty("myRole").GetString());
     }
 
     // ───────────────────── Platform Admin ─────────────────────
@@ -454,6 +464,11 @@ public sealed class AuthorizationHardeningTests : IAsyncLifetime
             new { isActive = false });
         Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
 
+        // BR13: Owner mới phải là tài khoản Ban tổ chức.
+        Assert.Equal(
+            HttpStatusCode.BadRequest,
+            (await TransferAsync(org.OwnerToken, org.OrganizationId, org.StaffMemberId)).StatusCode);
+        await GrantOrganizerAsync(org.StaffMemberId);
         Assert.Equal(
             HttpStatusCode.OK,
             (await TransferAsync(org.OwnerToken, org.OrganizationId, org.StaffMemberId)).StatusCode);
@@ -519,6 +534,21 @@ public sealed class AuthorizationHardeningTests : IAsyncLifetime
         return new(organizationId, owner.Id, ownerMemberId, ownerToken, staffMemberId, staffToken);
     }
 
+    /// <summary>Admin duyệt thành viên làm Ban tổ chức (đổi vai Customer → Organizer).</summary>
+    private async Task GrantOrganizerAsync(Guid memberId)
+    {
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<EventGoDbContext>();
+        var userId = await dbContext.OrganizationMembers
+            .Where(x => x.Id == memberId)
+            .Select(x => x.UserId)
+            .SingleAsync();
+        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var user = await userManager.FindByIdAsync(userId.ToString());
+        Assert.True((await userManager.RemoveFromRoleAsync(user!, SystemRoles.Customer)).Succeeded);
+        Assert.True((await userManager.AddToRoleAsync(user!, SystemRoles.Organizer)).Succeeded);
+    }
+
     private Task<HttpResponseMessage> CreateOrganizationAsync(string token) =>
         SendAsync(
             HttpMethod.Post,
@@ -538,7 +568,11 @@ public sealed class AuthorizationHardeningTests : IAsyncLifetime
         int role)
     {
         var email = UniqueEmail("member");
-        await _factory.CreateUserAsync(email, ValidPassword);
+        // BR13: Manager phải là tài khoản Ban tổ chức; Staff là tài khoản thường.
+        await _factory.CreateUserAsync(
+            email,
+            ValidPassword,
+            role: role == (int)OrganizationMemberRole.Staff ? SystemRoles.Customer : SystemRoles.Organizer);
         var added = await SendAsync(
             HttpMethod.Post,
             $"/api/organizations/{organizationId}/members",

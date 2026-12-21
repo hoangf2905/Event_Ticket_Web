@@ -1,4 +1,5 @@
 using EventGO.API.Extensions;
+using EventGO.Application.Authentication;
 using EventGO.Application.Events;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -9,7 +10,7 @@ namespace EventGO.API.Controllers;
 /// Owner/Manager của tổ chức phân công thành viên soát vé cho sự kiện.
 /// </summary>
 [ApiController]
-[Authorize]
+[Authorize(Policy = AuthorizationPolicies.Organizer)]
 [Route("api/events/{eventId:guid}/staff")]
 public sealed class EventStaffController : ControllerBase
 {

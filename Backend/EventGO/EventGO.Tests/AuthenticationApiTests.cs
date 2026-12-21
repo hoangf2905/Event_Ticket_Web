@@ -7,13 +7,16 @@ using System.Text.Json;
 using EventGO.Application.Authentication;
 using EventGO.Domain.Entities;
 using EventGO.Domain.Enums;
+using EventGO.Infrastructure.Email;
 using EventGO.Infrastructure.Identity;
 using EventGO.Infrastructure.Persistence;
+using EventGO.Application.Organizers;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -408,8 +411,10 @@ public sealed class AuthenticationApiTests : IAsyncLifetime
             new { isActive = false });
         Assert.Equal(HttpStatusCode.Forbidden, platformDenied.StatusCode);
 
+        // Tài khoản Ban tổ chức (qua được policy BR12) vẫn không thấy tổ chức khác:
+        // phạm vi tổ chức trả 404, không lộ sự tồn tại (NFR01).
         var staffEmail = UniqueEmail("orgstaff");
-        var staff = await _factory.CreateUserAsync(staffEmail, ValidPassword);
+        var staff = await _factory.CreateUserAsync(staffEmail, ValidPassword, role: SystemRoles.Organizer);
         var organizationBId = await _factory.AddMembershipInOtherOrganizationAsync(
             staff.Id,
             OrganizationMemberRole.Staff);
@@ -482,6 +487,16 @@ internal sealed class AuthApiFactory(string? sqlServerConnection = null) : WebAp
 
     public CapturingPasswordResetEmailSender EmailSender { get; } = new();
 
+    public CapturingOrganizerApplicationNotifier OrganizerApplicationNotifier { get; } = new();
+
+    /// <summary>
+    /// Gán một ngoại lệ để lần SaveChanges kế tiếp ném ra (một lần), dùng giả lập
+    /// lỗi database như deadlock. Null: không can thiệp.
+    /// </summary>
+    public Exception? NextSaveChangesFault { get; set; }
+
+    public FakeEmailTransport EmailTransport { get; } = new();
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
@@ -498,6 +513,8 @@ internal sealed class AuthApiFactory(string? sqlServerConnection = null) : WebAp
             "Jwt:SecretKey",
             Convert.ToBase64String(Enumerable.Range(1, 32).Select(value => (byte)value).ToArray()));
         builder.UseSetting("TicketQr:SigningKey", TestTicketQr.SigningKey);
+        // Test tự gọi EmailOutboxProcessor, không để worker nền chạy song song.
+        builder.UseSetting("EmailOutbox:PollInterval", "00:00:00");
 
         builder.ConfigureServices(services =>
         {
@@ -511,6 +528,7 @@ internal sealed class AuthApiFactory(string? sqlServerConnection = null) : WebAp
                 {
                     if (sqlServerConnection is null) options.UseSqlite(_connection);
                     else options.UseSqlServer(sqlServerConnection);
+                    options.AddInterceptors(new SaveChangesFaultInterceptor(this));
                 });
             services.RemoveAll<EventGoDbContext>();
             services.AddScoped<EventGoDbContext>(provider =>
@@ -520,6 +538,12 @@ internal sealed class AuthApiFactory(string? sqlServerConnection = null) : WebAp
 
             services.RemoveAll<IPasswordResetEmailSender>();
             services.AddSingleton<IPasswordResetEmailSender>(EmailSender);
+
+            services.RemoveAll<IOrganizerApplicationNotifier>();
+            services.AddSingleton<IOrganizerApplicationNotifier>(OrganizerApplicationNotifier);
+
+            services.RemoveAll<IEmailTransport>();
+            services.AddSingleton<IEmailTransport>(EmailTransport);
         });
     }
 
@@ -631,6 +655,60 @@ internal sealed class AuthApiFactory(string? sqlServerConnection = null) : WebAp
 
     private static string UniqueOrganizationEmail() =>
         $"organization-{Guid.NewGuid():N}@example.com";
+}
+
+internal sealed class FakeEmailTransport : IEmailTransport
+{
+    private readonly ConcurrentQueue<OutgoingEmail> _sent = new();
+
+    /// <summary>Số lần gửi kế tiếp sẽ ném lỗi trước khi gửi được.</summary>
+    public int FailuresRemaining { get; set; }
+
+    public IReadOnlyList<OutgoingEmail> Sent => _sent.ToList();
+
+    public Task SendAsync(OutgoingEmail email, CancellationToken cancellationToken = default)
+    {
+        if (FailuresRemaining > 0)
+        {
+            FailuresRemaining--;
+            throw new InvalidOperationException("SMTP giả lập lỗi.");
+        }
+
+        _sent.Enqueue(email);
+        return Task.CompletedTask;
+    }
+}
+
+internal sealed class SaveChangesFaultInterceptor(AuthApiFactory factory) : SaveChangesInterceptor
+{
+    public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+        DbContextEventData eventData,
+        InterceptionResult<int> result,
+        CancellationToken cancellationToken = default)
+    {
+        if (factory.NextSaveChangesFault is { } fault)
+        {
+            factory.NextSaveChangesFault = null;
+            throw fault;
+        }
+
+        return base.SavingChangesAsync(eventData, result, cancellationToken);
+    }
+}
+
+internal sealed class CapturingOrganizerApplicationNotifier : IOrganizerApplicationNotifier
+{
+    private readonly ConcurrentQueue<OrganizerApplicationResponse> _notifications = new();
+
+    public IReadOnlyList<OrganizerApplicationResponse> Notifications => _notifications.ToList();
+
+    public Task NotifyResultAsync(
+        OrganizerApplicationResponse application,
+        CancellationToken cancellationToken = default)
+    {
+        _notifications.Enqueue(application);
+        return Task.CompletedTask;
+    }
 }
 
 internal sealed class CapturingPasswordResetEmailSender

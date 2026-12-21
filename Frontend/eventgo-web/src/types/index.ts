@@ -261,7 +261,8 @@ export interface AdminUserResponse {
 /** Một dòng nhật ký thao tác quản trị (GET /api/admin/audit-logs) */
 export interface AdminAuditLogItem {
   id: string;
-  actorUserId: string;
+  /** null: thao tác do hệ thống thực hiện, actorName là "Hệ thống" */
+  actorUserId: string | null;
   actorEmail: string;
   actorName: string;
   /** Ví dụ: event.approve, user.assign-role, category.create */
@@ -322,4 +323,54 @@ export interface TicketItem {
   qrCodeUrl: string;
   status: "Valid" | "Used" | "Cancelled";
   holderName: string;
+}
+
+// ---------- Đăng ký Ban tổ chức (FR10, FR66) ----------
+
+export type OrganizerApplicationStatus = "Pending" | "Approved" | "Rejected";
+
+/** Yêu cầu làm Ban tổ chức (GET /api/organizer-applications/mine, /api/admin/organizer-applications) */
+export interface OrganizerApplicationResponse {
+  id: string;
+  userId: string;
+  applicantName: string;
+  applicantEmail: string;
+  organizationName: string;
+  contactEmail: string;
+  contactPhone: string;
+  description: string;
+  status: OrganizerApplicationStatus;
+  /** Lý do từ chối, hoặc ghi chú khi duyệt */
+  reviewNote: string | null;
+  createdAt: string;
+  reviewedAt: string | null;
+  /** Vai hệ thống hiện tại của người nộp (Customer, Organizer, PlatformAdmin) */
+  applicantSystemRoles: string[];
+}
+
+/** Một trang danh sách kèm tổng số (header X-Total-Count), NFR10 */
+export interface PagedResult<T> {
+  items: T[];
+  totalCount: number;
+}
+
+/** Tổ chức của tôi (GET /api/organizations/mine) */
+export interface MyOrganizationResponse {
+  id: string;
+  name: string;
+  description: string;
+  contactEmail: string;
+  contactPhone: string;
+  address: string;
+  myRole: "Owner" | "Manager" | "Staff";
+  /** Tổ chức cá nhân: tạo từ yêu cầu BTC đã duyệt, nhận sự kiện không chỉ định tổ chức */
+  isPersonal: boolean;
+  createdAt: string;
+}
+
+export interface SubmitOrganizerApplicationPayload {
+  organizationName: string;
+  contactEmail: string;
+  contactPhone: string;
+  description: string;
 }

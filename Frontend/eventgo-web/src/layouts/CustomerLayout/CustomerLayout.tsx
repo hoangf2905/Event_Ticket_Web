@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { Link, Outlet, useNavigate, useSearchParams, useLocation } from "react-router-dom";
 import { Ticket, User, Sparkles, Shield, Briefcase, Search, X, ChevronDown, LogOut, ShoppingBag } from "lucide-react";
 import { useAuthStore } from "../../stores/useAuthStore";
+import { ORGANIZER_APPLICATION_PATH } from "../../lib/roles";
 
 const navCategories = [
   { label: "Âm nhạc", slug: "am-nhac", icon: "♫" },
@@ -14,6 +15,7 @@ const navCategories = [
 
 export const CustomerLayout = () => {
   const { user } = useAuthStore();
+  const isOrganizer = user?.role === "Organizer";
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams] = useSearchParams();
@@ -102,10 +104,12 @@ export const CustomerLayout = () => {
                 <ShoppingBag className="w-4 h-4 text-emerald-400" />
                 <span>Đơn hàng</span>
               </Link>
-              <Link to="/organizer" className="hover:text-emerald-400 transition-colors flex items-center gap-1.5 text-slate-300 shrink-0">
-                <Briefcase className="w-4 h-4 text-emerald-400" />
-                <span>Dành cho BTC</span>
-              </Link>
+              {user?.role !== "Admin" && (
+                <Link to={isOrganizer ? "/organizer" : ORGANIZER_APPLICATION_PATH} className="hover:text-emerald-400 transition-colors flex items-center gap-1.5 text-slate-300 shrink-0">
+                  <Briefcase className="w-4 h-4 text-emerald-400" />
+                  <span>Dành cho BTC</span>
+                </Link>
+              )}
               {user?.role === "Admin" && (
                 <Link to="/admin" className="hover:text-red-400 transition-colors flex items-center gap-1.5 text-red-400 shrink-0">
                   <Shield className="w-4 h-4" />
@@ -116,13 +120,15 @@ export const CustomerLayout = () => {
           </div>
 
           <div className="flex items-center gap-3 shrink-0">
-            <Link
-              to="/organizer/create-event"
-              className="hidden sm:inline-flex items-center gap-1.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 px-3.5 py-1.5 rounded-lg text-sm font-medium transition-colors"
-            >
-              <Sparkles className="w-4 h-4" />
-              <span>Tạo sự kiện</span>
-            </Link>
+            {user?.role !== "Admin" && (
+              <Link
+                to={isOrganizer ? "/organizer/create-event" : ORGANIZER_APPLICATION_PATH}
+                className="hidden sm:inline-flex items-center gap-1.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 px-3.5 py-1.5 rounded-lg text-sm font-medium transition-colors"
+              >
+                <Sparkles className="w-4 h-4" />
+                <span>{isOrganizer ? "Tạo sự kiện" : "Trở thành BTC"}</span>
+              </Link>
+            )}
 
             {user ? (
               <div className="relative group">
@@ -172,13 +178,15 @@ export const CustomerLayout = () => {
                       <span>Đơn hàng của tôi</span>
                     </Link>
 
-                    <Link
-                      to="/organizer"
-                      className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 transition-colors"
-                    >
-                      <Briefcase className="w-4 h-4 text-emerald-400" />
-                      <span>Kênh ban tổ chức</span>
-                    </Link>
+                    {user.role !== "Admin" && (
+                      <Link
+                        to={isOrganizer ? "/organizer" : ORGANIZER_APPLICATION_PATH}
+                        className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 transition-colors"
+                      >
+                        <Briefcase className="w-4 h-4 text-emerald-400" />
+                        <span>{isOrganizer ? "Kênh ban tổ chức" : "Đăng ký làm Ban tổ chức"}</span>
+                      </Link>
+                    )}
 
                     {user.role === "Admin" && (
                       <Link
@@ -258,9 +266,15 @@ export const CustomerLayout = () => {
           <div>
             <h2 className="font-semibold text-slate-200 mb-3 text-xs uppercase tracking-wider">Ban tổ chức</h2>
             <ul className="space-y-2 text-xs">
-              <li><Link to="/organizer" className="hover:text-emerald-400">Kênh ban tổ chức</Link></li>
-              <li><Link to="/organizer/create-event" className="hover:text-emerald-400">Đăng ký sự kiện mới</Link></li>
-              <li><Link to="/organizer/check-in" className="hover:text-emerald-400">Ứng dụng soát vé</Link></li>
+              {isOrganizer ? (
+                <>
+                  <li><Link to="/organizer" className="hover:text-emerald-400">Kênh ban tổ chức</Link></li>
+                  <li><Link to="/organizer/create-event" className="hover:text-emerald-400">Đăng ký sự kiện mới</Link></li>
+                  <li><Link to="/organizer/check-in" className="hover:text-emerald-400">Ứng dụng soát vé</Link></li>
+                </>
+              ) : (
+                <li><Link to={ORGANIZER_APPLICATION_PATH} className="hover:text-emerald-400">Đăng ký làm Ban tổ chức</Link></li>
+              )}
             </ul>
           </div>
 

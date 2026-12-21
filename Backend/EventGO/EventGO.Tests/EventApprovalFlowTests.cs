@@ -60,9 +60,10 @@ public sealed class EventApprovalFlowTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Customer_creates_event_in_auto_created_personal_organization_and_admins_are_notified()
+    public async Task Organizer_creates_event_in_auto_created_personal_organization_and_admins_are_notified()
     {
-        var (customerToken, _) = await CreateUserAsync("creator");
+        var (customerToken, _) = await CreateUserAsync("customer");
+        var (organizerToken, _) = await CreateUserAsync("creator", SystemRoles.Organizer);
 
         // Quy tắc Bước 6 vẫn giữ: Customer không tự tạo tổ chức được.
         Assert.Equal(
@@ -75,7 +76,12 @@ public sealed class EventApprovalFlowTests : IAsyncLifetime
                 address = "HCM"
             })).StatusCode);
 
-        var created = await CreateEventAsync(customerToken, "Đêm nhạc Hà Nội");
+        // BR13: Customer cũng không tạo được sự kiện, phải đăng ký làm Ban tổ chức.
+        Assert.Equal(
+            HttpStatusCode.Forbidden,
+            (await CreateEventAsync(customerToken, "Mạo danh BTC")).StatusCode);
+
+        var created = await CreateEventAsync(organizerToken, "Đêm nhạc Hà Nội");
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var body = await ReadJsonAsync(created);
         Assert.Equal("PendingApproval", body.GetProperty("status").GetString());
@@ -89,27 +95,27 @@ public sealed class EventApprovalFlowTests : IAsyncLifetime
 
         // Người tạo là Owner của tổ chức cá nhân.
         var organizations = await ReadJsonAsync(
-            await SendAsync(HttpMethod.Get, "/api/organizations/mine", customerToken));
+            await SendAsync(HttpMethod.Get, "/api/organizations/mine", organizerToken));
         var organization = Assert.Single(organizations.EnumerateArray());
         Assert.Equal("Owner", organization.GetProperty("myRole").GetString());
 
         // Sự kiện thứ hai dùng lại tổ chức cá nhân, không tạo thêm.
         Assert.Equal(
             HttpStatusCode.Created,
-            (await CreateEventAsync(customerToken, "Sự kiện thứ hai")).StatusCode);
+            (await CreateEventAsync(organizerToken, "Sự kiện thứ hai")).StatusCode);
         await using var scope = _factory.Services.CreateAsyncScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<EventGoDbContext>();
         Assert.Equal(1, await dbContext.Organizations.CountAsync(x => x.PersonalOwnerUserId != null));
 
         var mine = await ReadJsonAsync(
-            await SendAsync(HttpMethod.Get, "/api/events/mine", customerToken));
+            await SendAsync(HttpMethod.Get, "/api/events/mine", organizerToken));
         Assert.Equal(2, mine.GetArrayLength());
     }
 
     [Fact]
     public async Task Event_is_hidden_until_admin_approves_and_review_flow_round_trips()
     {
-        var (customerToken, _) = await CreateUserAsync("flow-creator");
+        var (customerToken, _) = await CreateUserAsync("flow-creator", SystemRoles.Organizer);
         var (adminToken, _) = await CreateUserAsync("flow-admin", SystemRoles.PlatformAdmin);
 
         var eventId = (await ReadJsonAsync(await CreateEventAsync(customerToken, "Hội thảo AI")))
@@ -221,7 +227,7 @@ public sealed class EventApprovalFlowTests : IAsyncLifetime
     [Fact]
     public async Task Invalid_events_are_rejected_with_reasons()
     {
-        var (token, _) = await CreateUserAsync("invalid");
+        var (token, _) = await CreateUserAsync("invalid", SystemRoles.Organizer);
 
         var past = await SendAsync(HttpMethod.Post, "/api/events", token, EventRequest(
             "Quá khứ",
@@ -300,8 +306,8 @@ public sealed class EventApprovalFlowTests : IAsyncLifetime
             (await SendAsync(HttpMethod.Put, $"/api/events/{eventId}", staffToken,
                 EventRequest("Staff sửa"))).StatusCode);
 
-        // Người ngoài: không thấy tổ chức/sự kiện.
-        var (outsiderToken, _) = await CreateUserAsync("outsider");
+        // Ban tổ chức khác: không thấy tổ chức/sự kiện.
+        var (outsiderToken, _) = await CreateUserAsync("outsider", SystemRoles.Organizer);
         Assert.Equal(
             HttpStatusCode.NotFound,
             (await SendAsync(HttpMethod.Post, "/api/events", outsiderToken,
@@ -313,6 +319,83 @@ public sealed class EventApprovalFlowTests : IAsyncLifetime
     }
 
     // ───────────────────────── Helpers ─────────────────────────
+
+    [Fact]
+    public async Task Approve_and_reject_notify_organizer_owner_and_managers()
+    {
+        var (ownerToken, ownerEmail) = await CreateUserAsync("owner", SystemRoles.Organizer);
+        var organizationId = (await ReadJsonAsync(await SendAsync(
+                HttpMethod.Post,
+                "/api/organizations",
+                ownerToken,
+                new
+                {
+                    name = "CLB Âm nhạc",
+                    contactEmail = "clb@example.com",
+                    contactPhone = "0900000000",
+                    address = "Hà Nội"
+                })))
+            .GetProperty("id").GetGuid();
+
+        var (_, managerEmail) = await CreateUserAsync("manager", SystemRoles.Organizer);
+        var (_, staffEmail) = await CreateUserAsync("staff");
+        var (_, lockedManagerEmail) = await CreateUserAsync("locked-manager", SystemRoles.Organizer);
+        foreach (var (email, role) in new[] { (managerEmail, 2), (staffEmail, 3), (lockedManagerEmail, 2) })
+        {
+            Assert.Equal(HttpStatusCode.Created, (await SendAsync(
+                HttpMethod.Post,
+                $"/api/organizations/{organizationId}/members",
+                ownerToken,
+                new { email, role })).StatusCode);
+        }
+
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<EventGoDbContext>();
+            var lockedId = await db.Users.Where(x => x.Email == lockedManagerEmail).Select(x => x.Id).SingleAsync();
+            var membership = await db.OrganizationMembers.SingleAsync(
+                x => x.OrganizationId == organizationId && x.UserId == lockedId);
+            membership.IsActive = false;
+            await db.SaveChangesAsync();
+        }
+
+        var approvedId = (await ReadJsonAsync(await SendAsync(HttpMethod.Post, "/api/events", ownerToken,
+            EventRequest("Đêm nhạc mùa đông", organizationId: organizationId)))).GetProperty("id").GetGuid();
+        var rejectedId = (await ReadJsonAsync(await SendAsync(HttpMethod.Post, "/api/events", ownerToken,
+            EventRequest("Hội chợ sách", organizationId: organizationId)))).GetProperty("id").GetGuid();
+        var (adminToken, _) = await CreateUserAsync("admin", SystemRoles.PlatformAdmin);
+        Assert.Empty(_notifier.Reviewed);
+
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(HttpMethod.Post,
+            $"/api/admin/events/{approvedId}/approve", adminToken, new { note = "Hồ sơ đầy đủ" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(HttpMethod.Post,
+            $"/api/admin/events/{rejectedId}/reject", adminToken, new { note = "Thiếu ảnh bìa" })).StatusCode);
+
+        var expectedRecipients = new[] { ownerEmail, managerEmail }.Order(StringComparer.OrdinalIgnoreCase).ToArray();
+        Assert.Collection(
+            _notifier.Reviewed,
+            approved =>
+            {
+                Assert.Equal(approvedId, approved.EventId);
+                Assert.Equal("Đêm nhạc mùa đông", approved.Title);
+                Assert.Equal("CLB Âm nhạc", approved.OrganizationName);
+                Assert.Equal("Approved", approved.Decision);
+                Assert.Equal("Hồ sơ đầy đủ", approved.Note);
+                Assert.Equal(expectedRecipients, approved.RecipientEmails.Order(StringComparer.OrdinalIgnoreCase));
+            },
+            rejected =>
+            {
+                Assert.Equal(rejectedId, rejected.EventId);
+                Assert.Equal("Rejected", rejected.Decision);
+                Assert.Equal("Thiếu ảnh bìa", rejected.Note);
+                Assert.Equal(expectedRecipients, rejected.RecipientEmails.Order(StringComparer.OrdinalIgnoreCase));
+            });
+
+        // UC23 4B: ẩn sự kiện không gửi thông báo kết quả duyệt.
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(HttpMethod.Post,
+            $"/api/admin/events/{approvedId}/hide", adminToken, new { note = "Vi phạm" })).StatusCode);
+        Assert.Equal(2, _notifier.Reviewed.Count);
+    }
 
     private static object EventRequest(
         string title,
@@ -401,6 +484,18 @@ internal sealed class CapturingEventApprovalNotifier : IEventApprovalNotifier
         CancellationToken cancellationToken = default)
     {
         _notifications.Enqueue(notification);
+        return Task.CompletedTask;
+    }
+
+    private readonly ConcurrentQueue<EventReviewedNotification> _reviewed = new();
+
+    public IReadOnlyList<EventReviewedNotification> Reviewed => _reviewed.ToList();
+
+    public Task NotifyOrganizerAsync(
+        EventReviewedNotification notification,
+        CancellationToken cancellationToken = default)
+    {
+        _reviewed.Enqueue(notification);
         return Task.CompletedTask;
     }
 }

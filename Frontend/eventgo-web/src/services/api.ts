@@ -62,7 +62,12 @@ export interface CustomRequestInit extends RequestInit {
 // Singleton promise mutex to ensure only ONE refresh request is in flight at any given time.
 let refreshTokenPromise: Promise<string | null> | null = null;
 
-async function refreshAccessToken(): Promise<string | null> {
+/**
+ * Đổi refresh token lấy access token mới. Dùng khi vai trò vừa thay đổi
+ * (vd. yêu cầu làm Ban tổ chức được duyệt, UC22 bước 6) để nhận quyền mới
+ * mà không phải đăng nhập lại. Trả null nếu không làm mới được.
+ */
+export async function refreshAccessToken(): Promise<string | null> {
     if (refreshTokenPromise) {
         return refreshTokenPromise;
     }

@@ -1,10 +1,12 @@
 using System.Text.Json;
 using System.Threading.RateLimiting;
+using EventGO.API.Authorization;
 using EventGO.API.Health;
 using EventGO.API.Logging;
 using EventGO.Application.Authentication;
 using EventGO.Infrastructure;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Authorization.Policy;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.OpenApi;
@@ -97,6 +99,8 @@ builder.Services.AddAuthorization(options =>
         AuthorizationPolicies.Organizer,
         policy => policy.RequireRole(SystemRoles.Organizer));
 });
+// NFR16: 403 do policy có body giải thích lý do.
+builder.Services.AddSingleton<IAuthorizationMiddlewareResultHandler, ForbiddenResponseHandler>();
 
 builder.Services.AddRateLimiter(options =>
 {

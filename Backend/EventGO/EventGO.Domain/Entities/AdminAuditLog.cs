@@ -9,7 +9,8 @@ public class AdminAuditLog
 {
     public Guid Id { get; set; } = Guid.NewGuid();
 
-    public Guid ActorUserId { get; set; }
+    /// <summary>Null: thao tác do hệ thống thực hiện (vd. migration nâng vai), không có Admin cụ thể.</summary>
+    public Guid? ActorUserId { get; set; }
 
     public string Action { get; set; } = string.Empty;
 

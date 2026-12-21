@@ -7,6 +7,7 @@ import { useAuthStore } from "../../stores/useAuthStore";
 import { api, ApiError, setAccessToken, setRefreshToken } from "../../services/api";
 import { loginSchema, type LoginFormValues } from "../../schemas/authSchemas";
 import { UserRole } from "../../types";
+import { roleFromSystemRoles } from "../../lib/roles";
 
 type BackendAuthResponse = {
   accessToken: string;
@@ -23,20 +24,17 @@ type BackendAuthResponse = {
   };
 };
 
-type OrganizationResponse = {
-  id: string;
-  name: string;
-  myRole: string;
-};
-
 export const LoginPage = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const locationState = location.state as {
-    from?: { pathname: string };
+    from?: { pathname: string; search?: string; hash?: string };
     email?: string;
   } | null;
-  const from = locationState?.from?.pathname;
+  // Giữ cả query và hash (vd. /account#organizer-application) khi quay lại trang đích.
+  const from = locationState?.from
+    ? `${locationState.from.pathname}${locationState.from.search ?? ""}${locationState.from.hash ?? ""}`
+    : undefined;
   const initialEmail = locationState?.email ?? "";
   const { login } = useAuthStore();
   const [showPassword, setShowPassword] = useState(false);
@@ -72,23 +70,8 @@ export const LoginPage = () => {
         setRefreshToken(auth.refreshToken);
       }
 
-      // Xác định quyền thực tế của người dùng từ hệ thống
-      let determinedRole: UserRole = "Customer";
-
-      if (auth.user.systemRoles?.includes("PlatformAdmin")) {
-        determinedRole = "Admin";
-      } else {
-        // Kiểm tra xem người dùng có thuộc tổ chức ban tổ chức nào không
-        try {
-          const orgs = await api<OrganizationResponse[]>("/organizations/mine");
-          if (orgs && orgs.length > 0) {
-            determinedRole = "Organizer";
-          }
-        } catch {
-          // Mặc định là Customer nếu không lấy được thông tin tổ chức
-          determinedRole = "Customer";
-        }
-      }
+      // BR13: vai lấy từ vai hệ thống, không suy ra từ việc là thành viên tổ chức.
+      const determinedRole: UserRole = roleFromSystemRoles(auth.user.systemRoles);
 
       login(
         {

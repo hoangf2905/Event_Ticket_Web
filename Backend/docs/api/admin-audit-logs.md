@@ -6,6 +6,10 @@
 
 Other roles get `403`; anonymous callers get `401`.
 
+Actions done by the system rather than an admin (for example the migration
+that promoted existing organizers) have `actorUserId: null`,
+`actorName: "Hệ thống"` and `actorEmail: ""`.
+
 ```json
 {
   "id": "6c9b1f0e-2f1a-4d3b-9e55-0a7c3d2b1e44",

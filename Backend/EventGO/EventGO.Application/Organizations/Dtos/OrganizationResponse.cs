@@ -16,5 +16,11 @@ public class OrganizationResponse
 
     public string MyRole { get; set; } = string.Empty;
 
+    /// <summary>
+    /// Tổ chức cá nhân của người đang xem: được tạo từ yêu cầu Ban tổ chức Admin đã
+    /// duyệt (FR10), và là nơi nhận sự kiện tạo không chỉ định tổ chức (UC14).
+    /// </summary>
+    public bool IsPersonal { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
 }

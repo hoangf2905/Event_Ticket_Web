@@ -57,7 +57,7 @@ public sealed class AdminAuditLogApiTests : IAsyncLifetime
     [Fact]
     public async Task Approving_event_writes_audit_with_before_after()
     {
-        var (creatorToken, _, _) = await CreateUserAsync("audit-creator");
+        var (creatorToken, _, _) = await CreateUserAsync("audit-creator", SystemRoles.Organizer);
         var (adminToken, adminId, _) = await CreateUserAsync("audit-admin", SystemRoles.PlatformAdmin);
         var eventId = await CreatePendingEventAsync(creatorToken);
 
@@ -202,7 +202,7 @@ public sealed class AdminAuditLogApiTests : IAsyncLifetime
     [Fact]
     public async Task Lists_newest_first_and_filters_by_action_and_target()
     {
-        var (creatorToken, _, _) = await CreateUserAsync("audit-creator");
+        var (creatorToken, _, _) = await CreateUserAsync("audit-creator", SystemRoles.Organizer);
         var (adminToken, adminId, adminEmail) = await CreateUserAsync("audit-admin", SystemRoles.PlatformAdmin);
         var approvedId = await CreatePendingEventAsync(creatorToken);
         var rejectedId = await CreatePendingEventAsync(creatorToken);
@@ -234,9 +234,40 @@ public sealed class AdminAuditLogApiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task System_action_without_actor_lists_as_he_thong()
+    {
+        var (adminToken, _, _) = await CreateUserAsync("audit-admin", SystemRoles.PlatformAdmin);
+        var targetId = Guid.NewGuid().ToString();
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<EventGoDbContext>();
+            db.AdminAuditLogs.Add(new AdminAuditLog
+            {
+                ActorUserId = null,
+                Action = AdminAuditActions.UserAssignRole,
+                TargetType = AdminAuditTargets.User,
+                TargetId = targetId,
+                BeforeJson = "{\"roles\":[\"Customer\"]}",
+                AfterJson = "{\"roles\":[\"Organizer\"]}",
+                Reason = "Nâng vai tự động"
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var response = await SendAsync(HttpMethod.Get, "/api/admin/audit-logs?targetId=" + targetId, adminToken);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var log = Assert.Single((await ReadJsonAsync(response)).EnumerateArray());
+        Assert.Equal(JsonValueKind.Null, log.GetProperty("actorUserId").ValueKind);
+        Assert.Equal("Hệ thống", log.GetProperty("actorName").GetString());
+        Assert.Equal(string.Empty, log.GetProperty("actorEmail").GetString());
+        Assert.Equal("1", response.Headers.GetValues("X-Total-Count").Single());
+    }
+
+    [Fact]
     public async Task Paging_and_invalid_page_size()
     {
-        var (creatorToken, _, _) = await CreateUserAsync("audit-creator");
+        var (creatorToken, _, _) = await CreateUserAsync("audit-creator", SystemRoles.Organizer);
         var (adminToken, _, _) = await CreateUserAsync("audit-admin", SystemRoles.PlatformAdmin);
         for (var i = 0; i < 3; i++)
         {
@@ -274,7 +305,7 @@ public sealed class AdminAuditLogApiTests : IAsyncLifetime
     [Fact]
     public async Task Rejecting_again_records_previous_review_note_in_before()
     {
-        var (creatorToken, _, _) = await CreateUserAsync("audit-creator");
+        var (creatorToken, _, _) = await CreateUserAsync("audit-creator", SystemRoles.Organizer);
         var (adminToken, _, _) = await CreateUserAsync("audit-admin", SystemRoles.PlatformAdmin);
         var eventId = await CreatePendingEventAsync(creatorToken);
 
@@ -299,7 +330,7 @@ public sealed class AdminAuditLogApiTests : IAsyncLifetime
     [Fact]
     public async Task Save_failure_after_audit_add_persists_neither_action_nor_audit()
     {
-        var (creatorToken, _, _) = await CreateUserAsync("audit-creator");
+        var (creatorToken, _, _) = await CreateUserAsync("audit-creator", SystemRoles.Organizer);
         var (adminToken, _, _) = await CreateUserAsync("audit-admin", SystemRoles.PlatformAdmin);
         var eventId = await CreatePendingEventAsync(creatorToken);
 

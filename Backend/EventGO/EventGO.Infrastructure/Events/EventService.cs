@@ -99,7 +99,8 @@ public sealed class EventService : IEventService
         var response = await LoadManagedAsync(evt.Id, cancellationToken);
         await _notifier.NotifyAdminsAsync(
             ToNotification(response, isResubmission: false),
-            cancellationToken);
+            // Dữ liệu đã lưu: client hủy request cũng không bỏ thông báo (NFR12).
+            CancellationToken.None);
 
         return new(response, EventError.None);
     }
@@ -269,7 +270,8 @@ public sealed class EventService : IEventService
         {
             await _notifier.NotifyAdminsAsync(
                 ToNotification(response, isResubmission: true),
-                cancellationToken);
+                // Dữ liệu đã lưu: client hủy request cũng không bỏ thông báo (NFR12).
+                CancellationToken.None);
         }
 
         return new(response, EventError.None);
@@ -332,7 +334,8 @@ public sealed class EventService : IEventService
         {
             await _notifier.NotifyAdminsAsync(
                 ToNotification(result.Data, isResubmission),
-                cancellationToken);
+                // Dữ liệu đã lưu: client hủy request cũng không bỏ thông báo (NFR12).
+                CancellationToken.None);
         }
 
         return result;

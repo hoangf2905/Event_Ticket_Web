@@ -6,7 +6,6 @@ using EventGO.Domain.Enums;
 using EventGO.Infrastructure.Identity;
 using EventGO.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Identity;
-using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
 namespace EventGO.Infrastructure.Authentication;
@@ -155,7 +154,7 @@ public sealed class AccountAdministrationService
 
             await transaction.CommitAsync(cancellationToken);
         }
-        catch (Exception exception) when (IsTransientConflict(exception))
+        catch (Exception exception) when (exception.IsDeadlock())
         {
             _dbContext.ChangeTracker.Clear();
             return new(AccountAdministrationError.Conflict);
@@ -227,7 +226,7 @@ public sealed class AccountAdministrationService
 
             await transaction.CommitAsync(cancellationToken);
         }
-        catch (Exception exception) when (IsTransientConflict(exception))
+        catch (Exception exception) when (exception.IsDeadlock())
         {
             _dbContext.ChangeTracker.Clear();
             return new(AccountAdministrationError.Conflict);
@@ -296,23 +295,6 @@ public sealed class AccountAdministrationService
                 && organization.IsActive
             select member.Id
         ).AnyAsync(cancellationToken);
-
-    /// <summary>
-    /// SQL Server chọn một transaction Serializable làm deadlock victim (1205)
-    /// khi hai thao tác tranh nhau. Coi như xung đột, client thử lại.
-    /// </summary>
-    private static bool IsTransientConflict(Exception exception)
-    {
-        for (var current = exception; current is not null; current = current.InnerException)
-        {
-            if (current is SqlException { Number: 1205 })
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
 
     private async Task<UserResponse> MapUserAsync(ApplicationUser user)
     {

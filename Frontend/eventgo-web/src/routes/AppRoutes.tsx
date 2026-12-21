@@ -21,6 +21,7 @@ import { CheckInScannerPage } from "../pages/organizer/CheckInScannerPage";
 // Admin Pages
 import { AdminDashboardPage } from "../pages/admin/DashboardPage";
 import { EventApprovalPage } from "../pages/admin/EventApprovalPage";
+import { OrganizerApplicationPage } from "../pages/admin/OrganizerApplicationPage";
 import { CategoryManagementPage } from "../pages/admin/CategoryManagementPage";
 import { UserManagementPage } from "../pages/admin/UserManagementPage";
 import { TransactionPage } from "../pages/admin/TransactionPage";
@@ -59,8 +60,9 @@ export const AppRoutes = () => {
       <Route path="/reset-password" element={<ResetPasswordPage />} />
       <Route path="/unauthorized" element={<UnauthorizedPage />} />
 
-      {/* 3. ORGANIZER ROUTES (Cho phép Customer, Organizer & Admin) */}
-      <Route element={<RoleProtectedRoute allowedRoles={["Customer", "Organizer", "Admin"]} />}>
+      {/* 3. ORGANIZER ROUTES: chỉ Ban tổ chức đã được Admin duyệt (BR13, UC14).
+          Khách hàng đăng ký làm BTC ở trang tài khoản (FR10). */}
+      <Route element={<RoleProtectedRoute allowedRoles={["Organizer"]} />}>
         <Route path="/organizer" element={<OrganizerLayout />}>
           <Route index element={<OrganizerDashboardPage />} />
           <Route path="events" element={<EventListPage />} />
@@ -74,6 +76,7 @@ export const AppRoutes = () => {
         <Route path="/admin" element={<AdminLayout />}>
           <Route index element={<AdminDashboardPage />} />
           <Route path="events" element={<EventApprovalPage />} />
+          <Route path="organizer-applications" element={<OrganizerApplicationPage />} />
           <Route path="categories" element={<CategoryManagementPage />} />
           <Route path="users" element={<UserManagementPage />} />
           <Route path="transactions" element={<TransactionPage />} />

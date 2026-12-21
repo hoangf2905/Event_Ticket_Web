@@ -108,8 +108,8 @@ Policies:
 | `POST` | `/api/admin/events/{eventId}/approve` | PlatformAdmin | `PendingApproval` → `Published`; optional `{ "note": "..." }`; `400` if no active ticket type or the event has ended |
 | `POST` | `/api/admin/events/{eventId}/reject` | PlatformAdmin | `PendingApproval` → `Rejected`; `{ "note": "reason" }` required |
 | `POST` | `/api/admin/events/{eventId}/hide` | PlatformAdmin | `Published`/`Paused` → `Hidden`; `{ "note": "reason" }` required; returns `{ event, paidOrderCount }` |
-| `POST` | `/api/events` | signed in | Create and submit in one step (see below) |
-| `GET` | `/api/events/mine` | signed in | Events of every org where caller is Owner/Manager |
+| `POST` | `/api/events` | Organizer | Create and submit in one step (see below) |
+| `GET` | `/api/events/mine` | Organizer | Events of every org where caller is Owner/Manager |
 
 `/api/platform-admin/events/...` still answers the same admin routes. It
 is an alias kept for clients built before `/api/admin/events`; new code should
@@ -118,10 +118,19 @@ use `/api/admin`.
 `?status=` takes a status name (case-insensitive, numbers not accepted).
 Anything else returns `400 { message, errors }`.
 
+**BR13: every organizer route above (create, edit, submit, publish, pause,
+resume, delete, cancel, `mine`, ticket types, staff assignment) also needs the
+`Organizer` system role.** Without it the call gets `403` with
+`{ "error": { "code": "ORGANIZER_REQUIRED" }, "message": "..." }`, before any
+organization check, even for an `Owner`/`Manager` member. A
+customer becomes an Organizer by applying (`POST /api/organizer-applications`)
+and being approved by an admin. Public reads, saved events and check-in are
+unchanged.
+
 ### Quick create: `POST /api/events`
 
-This route serves the "any user can create an event" flow. It creates the
-event and submits it right away (history: `Draft → PendingApproval`).
+This route serves the quick "create my event" flow for Organizers. It creates
+the event and submits it right away (history: `Draft → PendingApproval`).
 
 - Without `organizationId`, the event goes to the caller's **personal
   organization**, created on the first event and named after `organizerName`
@@ -234,7 +243,7 @@ listed.
 | DataAnnotations failure | `400` | `application/problem+json` (`ValidationProblemDetails`) |
 | Business validation, inactive category, bad `?status=` | `400` | `{ "message", "errors"? }` |
 | No / invalid token | `401` | empty |
-| Not PlatformAdmin on `/api/admin/...` | `403` | empty |
+| Not PlatformAdmin on `/api/admin/...` | `403` | `{ "error": { "code": "FORBIDDEN" }, "message" }` |
 | Organization `Staff` | `403` | `{ "message" }` |
 | Not a member of the organization, unknown event | `404` | `{ "message" }` |
 | Disallowed transition, concurrent change (row version), cancel with tickets sold | `409` | `{ "message" }` |
@@ -261,10 +270,20 @@ pre-existing behaviour of the reservation flow and is not changed here.
 On each submission and resubmission:
 
 1. **In-app:** the event shows up in `pending-count` and the pending list.
-2. **Email:** one BCC message goes to every active Platform Admin.
+2. **Email:** one BCC message to every active Platform Admin is queued in the
+   email outbox ([email-outbox.md](email-outbox.md)).
    - It reuses the `PasswordResetEmail` SMTP settings.
    - Set `EventApproval__AdminReviewUrl` to include a link to the admin review
      page.
    - If SMTP is not configured, no email is sent, but the event still appears
      in the pending list.
-   - Email failures are logged and never fail the request.
+   - Email problems never fail the request; the outbox retries failed sends.
+
+## Organizer notification (FR50, UC23)
+
+After an admin approves or rejects an event, and the change is saved, one BCC
+email is queued in the email outbox for every active `Owner`/`Manager` of the event's organization (the
+member and the account must both be active). It states the decision and the
+admin's note (the rejection reason, or the approval note, default
+`Đã duyệt.`). It uses the same SMTP settings as above; email problems never
+fail the request. Hiding an event (`/hide`) sends nothing.

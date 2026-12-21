@@ -11,6 +11,7 @@ public enum OrganizationMemberError
     MemberNotFound,
     CannotModifyOwner,
     InvalidTransferTarget,
+    NotOrganizer,
     Conflict
 }
 
