@@ -129,9 +129,11 @@ public sealed class HealthCheckApiTests
     [Fact]
     public async Task Cors_exposes_correlation_id_to_browser()
     {
-        await using var factory = new AuthApiFactory();
+        await using var baseFactory = new AuthApiFactory();
+        await using var factory = baseFactory.WithWebHostBuilder(builder =>
+            builder.UseSetting("Cors:AllowedOrigins", "http://localhost:5173"));
         using var client = factory.CreateClient();
-        await factory.InitializeDatabaseAsync();
+        await baseFactory.InitializeDatabaseAsync();
 
         using var request = new HttpRequestMessage(HttpMethod.Get, "/api/health");
         request.Headers.Add("Origin", "http://localhost:5173");
