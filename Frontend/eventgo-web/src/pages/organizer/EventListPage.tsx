@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import {
   Plus,
   Edit,
-  QrCode,
+  Users,
   Loader2,
   AlertCircle,
   Globe,
@@ -477,16 +477,18 @@ export const EventListPage = () => {
                               <span>Công khai</span>
                             </button>
                           )}
-                          {/* UC21, BR02: vé đã bán vẫn check-in được khi sự kiện tạm dừng, bị ẩn hay chờ duyệt lại */}
+                          {/* UC20: phân công Nhân viên check-in cho sự kiện đã duyệt; vé đã bán vẫn
+                              check-in được khi sự kiện tạm dừng, bị ẩn hay chờ duyệt lại (UC21, BR02). */}
                           {ev.publishedAt &&
                             ev.status !== "Cancelled" &&
                             ev.status !== "Completed" && (
                             <Link
-                              to="/organizer/check-in"
+                              to={`/organizer/events/${ev.id}/staff`}
+                              state={{ title: ev.title }}
                               className="p-1.5 inline-block text-slate-400 hover:text-emerald-400 rounded hover:bg-slate-800"
-                              title="Soát vé QR"
+                              title="Nhân viên check-in"
                             >
-                              <QrCode className="w-4 h-4" />
+                              <Users className="w-4 h-4" />
                             </Link>
                           )}
                           {EDITABLE_STATUSES.has(ev.status) && (

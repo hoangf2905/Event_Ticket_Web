@@ -1,4 +1,4 @@
-export type UserRole = "Admin" | "Organizer" | "Customer";
+export type UserRole = "Admin" | "Organizer" | "Customer" | "CheckInStaff";
 
 export interface User {
   id: string;
@@ -7,6 +7,8 @@ export interface User {
   role: UserRole;
   avatarUrl?: string;
   phoneNumber?: string;
+  /** Tài khoản do Admin cấp, còn dùng mật khẩu tạm (UC01 luồng 6C). */
+  mustChangePassword?: boolean;
 }
 
 // ---------- Backend API types ----------
@@ -114,8 +116,43 @@ export interface TicketValidationResponse {
   ticketTypeName: string;
   status: string;
   isCheckedIn: boolean;
+  /** Thời điểm check-in (lượt này, hoặc lượt trước khi vé đã dùng — FR44). */
+  checkedInAt?: string | null;
   customerName: string;
   customerEmail: string;
+}
+
+/** Sự kiện Nhân viên check-in được phân công (GET /api/check-in/my-events). */
+export interface CheckInEventResponse {
+  eventId: string;
+  title: string;
+  startsAt: string;
+  endsAt: string;
+  venueName: string;
+  address: string;
+  status: string;
+  note?: string | null;
+  checkInOpensAt: string;
+  checkInClosesAt: string;
+}
+
+/** FR47: số vé đã check-in so với đã bán. */
+export interface CheckInStatsResponse {
+  eventId: string;
+  checkedIn: number;
+  sold: number;
+}
+
+/** Phân công nhân viên check-in cho sự kiện (UC20). */
+export interface EventStaffAssignmentResponse {
+  id: string;
+  eventId: string;
+  staffUserId: string;
+  fullName: string;
+  email: string;
+  note?: string | null;
+  isActive: boolean;
+  assignedAt: string;
 }
 
 export interface ReservationResponse {
@@ -253,9 +290,30 @@ export interface AdminUserResponse {
   id: string;
   fullName: string;
   email: string;
+  phoneNumber?: string | null;
+  /** Vai hệ thống từ server (Customer, Organizer, CheckInStaff, PlatformAdmin). */
+  systemRoles: string[];
+  /** Vai hiển thị, suy từ systemRoles ở adminService. */
   role: UserRole;
   isActive: boolean;
+  mustChangePassword?: boolean;
   createdAt: string;
+}
+
+/** Vai Admin được tạo tài khoản trực tiếp (UC22 luồng 4D, FR65). */
+export type StaffAccountRole = "CheckInStaff" | "PlatformAdmin";
+
+export interface CreateStaffAccountPayload {
+  fullName: string;
+  email: string;
+  phoneNumber: string;
+  role: StaffAccountRole;
+}
+
+/** Mật khẩu tạm chỉ xuất hiện trong phản hồi này, một lần. */
+export interface CreateStaffAccountResponse {
+  user: AdminUserResponse;
+  temporaryPassword: string;
 }
 
 /** Một dòng nhật ký thao tác quản trị (GET /api/admin/audit-logs) */
