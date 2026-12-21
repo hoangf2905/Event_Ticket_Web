@@ -16,17 +16,20 @@ public sealed class EventService : IEventService
     private readonly EventGoDbContext _dbContext;
     private readonly IOrganizationAuthorizer _authorizer;
     private readonly IEventApprovalNotifier _notifier;
+    private readonly IEventChangeNotifier _changeNotifier;
     private readonly TimeProvider _timeProvider;
 
     public EventService(
         EventGoDbContext dbContext,
         IOrganizationAuthorizer authorizer,
         IEventApprovalNotifier notifier,
+        IEventChangeNotifier changeNotifier,
         TimeProvider timeProvider)
     {
         _dbContext = dbContext;
         _authorizer = authorizer;
         _notifier = notifier;
+        _changeNotifier = changeNotifier;
         _timeProvider = timeProvider;
     }
 
@@ -208,6 +211,8 @@ public sealed class EventService : IEventService
         // Vé đã bán vẫn hợp lệ (soát vé chỉ chặn sự kiện đã hủy).
         var isPublic = evt.Status is EventStatus.Published or EventStatus.Paused;
         var requiresReapproval = isPublic && EventChangePolicy.RequiresReapproval(evt, request);
+        var previousSnapshot = CaptureSnapshot(evt);
+        var changedFields = GetImportantChangedFields(previousSnapshot, request);
 
         await using var transaction =
             await _dbContext.Database.BeginTransactionAsync(cancellationToken);
@@ -272,6 +277,16 @@ public sealed class EventService : IEventService
                 ToNotification(response, isResubmission: true),
                 // Dữ liệu đã lưu: client hủy request cũng không bỏ thông báo (NFR12).
                 CancellationToken.None);
+        }
+
+        if (changedFields.Count > 0 && await HasPaidOrdersAsync(evt.Id, CancellationToken.None))
+        {
+            await TryNotifyEventUpdatedAsync(
+                new EventUpdatedNotification(
+                    evt.Id,
+                    previousSnapshot,
+                    CaptureSnapshot(evt),
+                    changedFields));
         }
 
         return new(response, EventError.None);
@@ -596,13 +611,30 @@ public sealed class EventService : IEventService
             return new(null, EventError.TicketsSold);
         }
 
-        return await ChangeStatusAsync(
+        var reason = request.Reason?.Trim() is { Length: > 0 } trimmed ? trimmed : "Hủy sự kiện.";
+        var result = await ChangeStatusAsync(
             evt,
             EventStatus.Cancelled,
             currentUserId,
-            request.Reason?.Trim() is { Length: > 0 } reason ? reason : "Hủy sự kiện.",
+            reason,
             now,
             cancellationToken);
+
+        if (result.Error == EventError.None && await HasPaidOrdersAsync(evt.Id, CancellationToken.None))
+        {
+            await TryNotifyEventCancelledAsync(
+                new EventCancelledNotification(
+                    evt.Id,
+                    evt.Title,
+                    evt.StartsAt,
+                    evt.EndsAt,
+                    evt.VenueName,
+                    evt.Address,
+                    evt.City,
+                    reason));
+        }
+
+        return result;
     }
 
     /// <summary>
@@ -1040,6 +1072,58 @@ public sealed class EventService : IEventService
             evt.CreatedByEmail,
             evt.StartsAt,
             isResubmission);
+
+    private Task<bool> HasPaidOrdersAsync(Guid eventId, CancellationToken cancellationToken) =>
+        _dbContext.Orders.AsNoTracking().AnyAsync(
+            x => x.EventId == eventId && x.Status == OrderStatus.Paid,
+            cancellationToken);
+
+    private static EventSnapshot CaptureSnapshot(Event evt) =>
+        new(evt.Title, evt.StartsAt, evt.EndsAt, evt.VenueName, evt.Address, evt.City);
+
+    private static List<string> GetImportantChangedFields(
+        EventSnapshot previous,
+        EventDetailsRequest request)
+    {
+        var changed = new List<string>();
+        if (!string.Equals(previous.Title, request.Title.Trim(), StringComparison.Ordinal))
+            changed.Add(nameof(Event.Title));
+        if (previous.StartsAt != request.StartsAt)
+            changed.Add(nameof(Event.StartsAt));
+        if (previous.EndsAt != request.EndsAt)
+            changed.Add(nameof(Event.EndsAt));
+        if (!string.Equals(previous.VenueName, request.VenueName.Trim(), StringComparison.Ordinal))
+            changed.Add(nameof(Event.VenueName));
+        if (!string.Equals(previous.Address, request.Address.Trim(), StringComparison.Ordinal))
+            changed.Add(nameof(Event.Address));
+        if (!string.Equals(previous.City, request.City.Trim(), StringComparison.Ordinal))
+            changed.Add(nameof(Event.City));
+        return changed;
+    }
+
+    private async Task TryNotifyEventUpdatedAsync(EventUpdatedNotification notification)
+    {
+        try
+        {
+            await _changeNotifier.NotifyEventUpdatedAsync(notification, CancellationToken.None);
+        }
+        catch (Exception)
+        {
+            // Thông báo thất bại không làm fail thao tác cập nhật đã commit.
+        }
+    }
+
+    private async Task TryNotifyEventCancelledAsync(EventCancelledNotification notification)
+    {
+        try
+        {
+            await _changeNotifier.NotifyEventCancelledAsync(notification, CancellationToken.None);
+        }
+        catch (Exception)
+        {
+            // Thông báo thất bại không làm fail thao tác hủy đã commit.
+        }
+    }
 
     private static string Truncate(string value, int maxLength) =>
         value.Length <= maxLength ? value : value[..maxLength];
