@@ -10,5 +10,7 @@ public enum CheckInAnomalyKind
     // Vé đã check-in rồi bị quét lại.
     TicketReused = 3,
     // Vé đã hủy, đơn hoàn tiền/hủy hoặc sự kiện đã hủy; lý do ở Detail.
-    TicketNotUsable = 4
+    TicketNotUsable = 4,
+    // Quét ngoài khung giờ check-in (sơ đồ 4A: từ chối và ghi log).
+    OutsideWindow = 5
 }

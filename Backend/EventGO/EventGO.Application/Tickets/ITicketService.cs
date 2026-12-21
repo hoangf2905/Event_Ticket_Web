@@ -27,8 +27,8 @@ public interface ITicketService
 
     /// <summary>
     /// Check-in vé (UC21 bước 4). Cùng điều kiện như ValidateTicketAsync; mỗi vé chỉ
-    /// check-in được một lần. Lượt quét bị từ chối vì vé giả, sai sự kiện, dùng lại
-    /// hoặc vé không dùng được được ghi vào CheckInAnomalies (FR46).
+    /// check-in được một lần. Lượt quét bị từ chối vì vé giả, sai sự kiện, dùng lại,
+    /// vé không dùng được hoặc ngoài khung giờ được ghi vào CheckInAnomalies (FR46).
     /// </summary>
     Task<TicketCheckInResult> CheckInAsync(
         Guid staffUserId,
@@ -37,12 +37,11 @@ public interface ITicketService
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// FR47: số vé đã check-in so với đã bán. Cho nhân viên được phân công,
-    /// Owner/Manager của tổ chức và Admin; null khi người gọi không có quyền.
+    /// FR47: số vé đã check-in so với đã bán, cho nhân viên được phân công và
+    /// Owner/Manager của tổ chức (Ban tổ chức); null khi người gọi không có quyền.
     /// </summary>
     Task<CheckInStatsResponse?> GetCheckInStatsAsync(
         Guid userId,
-        bool isPlatformAdmin,
         Guid eventId,
         CancellationToken cancellationToken = default);
 }

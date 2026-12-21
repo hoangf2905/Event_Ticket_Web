@@ -108,12 +108,20 @@ Base route: `/api/events/{eventId}/staff`. Allowed: the organization's
 | Method | Path | Body |
 |---|---|---|
 | `GET` | `/` | |
+| `GET` | `/lookup?email=nv@example.com` | |
 | `POST` | `/` | `{ "staffEmail": "nv@example.com", "note": "Ca tối, cổng A" }` |
 | `DELETE` | `/{assignmentId}` | |
 
 Staff accounts are created by a `PlatformAdmin`
 (`POST /api/platform-admin/users`, role `CheckInStaff`); organizers assign them
 by email. `note` is optional, at most 100 characters (shift or gate).
+
+UC20 steps 3–4: the organizer first looks the person up
+(`GET /lookup` → `{ "userId", "fullName", "email", "alreadyAssigned" }`, nothing
+changes), then confirms with `POST /`. Lookup and assignment answer
+`404 STAFF_NOT_FOUND` both for an unknown email and for an account without the
+`CheckInStaff` role (UC20 exception 1), so organizers cannot probe customer
+emails.
 
 | Case | Response | Code |
 |---|---|---|
@@ -168,14 +176,17 @@ records nothing; `POST /` is the scan at the gate.
 Check-in is open from `CheckIn:OpensBeforeStart` (default `02:00:00`) before
 `startsAt` until `endsAt`.
 
+Status codes follow sequence diagram 4S: "not found / wrong event / outside
+the window" → `400`, "already used / cancelled" → `409`.
+
 | Case (in this order) | Response | Code |
 |---|---|---|
 | Not a `CheckInStaff` account, or no active assignment for the event | `403` | `CHECK_IN_NOT_ASSIGNED` |
-| Outside the check-in window | `422` + `window: { opensAt, closesAt }` | `CHECK_IN_OUTSIDE_WINDOW` |
-| QR token or ticket code does not exist (fake) | `404` | `TICKET_NOT_FOUND` |
-| Ticket belongs to another event (no ticket details returned) | `422` | `TICKET_WRONG_EVENT` |
+| Outside the check-in window | `400` + `window: { opensAt, closesAt }` | `CHECK_IN_OUTSIDE_WINDOW` |
+| QR token or ticket code does not exist (fake) | `400` | `TICKET_NOT_FOUND` |
+| Ticket belongs to another event (no ticket details returned) | `400` | `TICKET_WRONG_EVENT` |
 | Ticket already checked in (including concurrent scans) | `409` + `ticket.checkedInAt` of the earlier check-in | `TICKET_ALREADY_CHECKED_IN` |
-| Ticket not usable | `422` + `reason` + `ticket` | `TICKET_NOT_VALID` |
+| Ticket cancelled / order refunded or cancelled / event cancelled | `409` + `reason` + `ticket` | `TICKET_NOT_VALID` |
 
 `reason` is one of `TICKET_CANCELLED`, `ORDER_REFUNDED`, `ORDER_CANCELLED`,
 `ORDER_NOT_PAID`, `EVENT_CANCELLED`. Every error body has
@@ -183,14 +194,19 @@ Check-in is open from `CheckIn:OpensBeforeStart` (default `02:00:00`) before
 
 A successful check-in returns the ticket with `status: "Used"` and
 `checkedInAt`; the check-in row stores the time and the staff assignment
-(FR44). The customer email is masked (`cu***@example.com`).
+(FR44), and an `Information` log line records ticket, event, staff, assignment
+and gate (NFR14).
+
+BR08 lists an `Expired` ticket state; tickets have no stored `Expired` status,
+an ended event's tickets are refused by the check-in window instead. The customer email is masked (`cu***@example.com`).
 
 ### Anomalies (FR46, for UC25)
 
-Each refused `POST /` for a fake, wrong-event, reused or unusable ticket writes
-a `Warning` log and one `CheckInAnomalies` row: `EventId` (where it was
-scanned), `TicketId` (null when fake), `StaffUserId`, `Kind`
-(`1` UnknownTicket, `2` WrongEvent, `3` TicketReused, `4` TicketNotUsable),
+Each refused `POST /` for a fake, wrong-event, reused or unusable ticket, or a
+scan outside the check-in window (activity diagram 4A), writes a `Warning` log
+and one `CheckInAnomalies` row: `EventId` (where it was scanned), `TicketId`
+(null when fake), `StaffUserId`, `Kind` (`1` UnknownTicket, `2` WrongEvent,
+`3` TicketReused, `4` TicketNotUsable, `5` OutsideWindow),
 `Detail` (the `reason` code) and `OccurredAt`. Raw QR tokens are never stored.
 Deleting an event without sales also deletes its anomaly rows.
 
@@ -201,8 +217,8 @@ Deleting an event without sales also deletes its anomaly rows.
 ```
 
 `sold` counts tickets of `Paid` orders that are not cancelled; `checkedIn`
-counts check-ins of the event's tickets. Allowed: assigned staff, the
-organization's `Owner`/`Manager`, or a `PlatformAdmin`; otherwise
+counts check-ins of the event's tickets. Allowed (FR47: staff and organizer):
+assigned staff and the organization's `Owner`/`Manager`; otherwise
 `403 FORBIDDEN`.
 
 ## My tickets

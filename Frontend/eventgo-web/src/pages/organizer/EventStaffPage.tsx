@@ -1,14 +1,19 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
-import { ArrowLeft, Loader2, UserMinus, UserPlus, Users } from "lucide-react";
+import { ArrowLeft, Loader2, Search, UserMinus, UserPlus, Users } from "lucide-react";
 import {
   assignEventStaff,
   getEventStaff,
+  lookupEventStaff,
   revokeEventStaff,
 } from "../../services/eventStaffService";
 import { getCheckInStats } from "../../services/ticketService";
 import { formatDateTime } from "../../lib/checkIn";
-import type { CheckInStatsResponse, EventStaffAssignmentResponse } from "../../types";
+import type {
+  CheckInStatsResponse,
+  EventStaffAssignmentResponse,
+  StaffLookupResponse,
+} from "../../types";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -29,6 +34,8 @@ export const EventStaffPage = () => {
   const [note, setNote] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [candidate, setCandidate] = useState<StaffLookupResponse | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [revokingId, setRevokingId] = useState<string | null>(null);
 
@@ -49,21 +56,39 @@ export const EventStaffPage = () => {
     void load();
   }, [load]);
 
-  const handleAssign = async (e: FormEvent) => {
+  // UC20 bước 3: tìm nhân viên theo email.
+  const handleSearch = async (e: FormEvent) => {
     e.preventDefault();
     setFormError(null);
     setMessage(null);
+    setCandidate(null);
     const trimmed = email.trim();
     if (!EMAIL_PATTERN.test(trimmed)) {
       setFormError("Nhập email hợp lệ của tài khoản Nhân viên check-in.");
       return;
     }
+    setSearching(true);
+    try {
+      setCandidate(await lookupEventStaff(eventId, trimmed));
+    } catch (err: unknown) {
+      setFormError((err as { message?: string })?.message ?? "Không tìm được nhân viên.");
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  // UC20 bước 4–5: chọn nhân viên, nhập ca/cổng (tùy chọn) và xác nhận.
+  const handleAssign = async () => {
+    if (!candidate) return;
+    setFormError(null);
+    setMessage(null);
     setSubmitting(true);
     try {
-      const assigned = await assignEventStaff(eventId, trimmed, note);
+      const assigned = await assignEventStaff(eventId, candidate.email, note);
       setMessage(`Đã phân công ${assigned.fullName}. Nhân viên sẽ nhận email thông báo.`);
       setEmail("");
       setNote("");
+      setCandidate(null);
       await load();
     } catch (err: unknown) {
       setFormError((err as { message?: string })?.message ?? "Không phân công được.");
@@ -117,48 +142,83 @@ export const EventStaffPage = () => {
         </div>
       )}
 
-      <form onSubmit={handleAssign} noValidate className="bg-[#141A1E] border border-slate-800 rounded-2xl p-5 space-y-3">
-        <h2 className="text-sm font-bold text-white">Phân công nhân viên</h2>
-        <div className="grid sm:grid-cols-2 gap-3">
-          <div>
-            <label htmlFor="staff-email" className="text-xs text-slate-400 block mb-1">
-              Email tài khoản nhân viên
-            </label>
-            <input
-              id="staff-email"
-              type="email"
-              value={email}
-              maxLength={256}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="nhanvien@example.com"
-              className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
-            />
+      <section className="bg-[#141A1E] border border-slate-800 rounded-2xl p-5 space-y-3">
+        <h2 className="text-sm font-bold text-white">Thêm nhân viên</h2>
+        <form onSubmit={handleSearch} noValidate className="flex flex-col sm:flex-row gap-2">
+          <label htmlFor="staff-email" className="sr-only">
+            Email tài khoản nhân viên
+          </label>
+          <input
+            id="staff-email"
+            type="email"
+            value={email}
+            maxLength={256}
+            onChange={(e) => {
+              setEmail(e.target.value);
+              setCandidate(null);
+            }}
+            placeholder="Email tài khoản nhân viên"
+            className="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+          />
+          <button
+            type="submit"
+            disabled={searching}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold disabled:opacity-50"
+          >
+            {searching ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
+            Tìm
+          </button>
+        </form>
+
+        {candidate && (
+          <div className="border border-slate-700 rounded-xl p-4 space-y-3">
+            <div>
+              <p className="text-sm text-white font-medium">{candidate.fullName}</p>
+              <p className="text-xs text-slate-400">{candidate.email}</p>
+            </div>
+            {candidate.alreadyAssigned ? (
+              <p className="text-xs text-amber-400">Nhân viên này đã được phân công cho sự kiện.</p>
+            ) : (
+              <>
+                <div>
+                  <label htmlFor="staff-note" className="text-xs text-slate-400 block mb-1">
+                    Ca hoặc cổng (không bắt buộc)
+                  </label>
+                  <input
+                    id="staff-note"
+                    value={note}
+                    maxLength={100}
+                    onChange={(e) => setNote(e.target.value)}
+                    placeholder="Ca tối, cổng A"
+                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleAssign()}
+                    disabled={submitting}
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold disabled:opacity-50"
+                  >
+                    {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <UserPlus className="w-4 h-4" />}
+                    Xác nhận phân công
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCandidate(null)}
+                    className="px-4 py-2 rounded-xl text-xs text-slate-400 hover:text-white"
+                  >
+                    Hủy
+                  </button>
+                </div>
+              </>
+            )}
           </div>
-          <div>
-            <label htmlFor="staff-note" className="text-xs text-slate-400 block mb-1">
-              Ghi chú ca/cổng (không bắt buộc)
-            </label>
-            <input
-              id="staff-note"
-              value={note}
-              maxLength={100}
-              onChange={(e) => setNote(e.target.value)}
-              placeholder="Ca tối, cổng A"
-              className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
-            />
-          </div>
-        </div>
+        )}
+
         {formError && <p role="alert" className="text-xs text-red-400 whitespace-pre-line">{formError}</p>}
         {message && <p role="status" className="text-xs text-emerald-400">{message}</p>}
-        <button
-          type="submit"
-          disabled={submitting}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold disabled:opacity-50"
-        >
-          {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <UserPlus className="w-4 h-4" />}
-          Phân công
-        </button>
-      </form>
+      </section>
 
       <section className="bg-[#141A1E] border border-slate-800 rounded-2xl p-5 space-y-3">
         <h2 className="text-sm font-bold text-white">Đang phân công ({active.length})</h2>

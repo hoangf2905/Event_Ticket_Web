@@ -96,7 +96,7 @@ public sealed class SqlServerCheckInTests
         Assert.Equal(CheckInAnomalyKind.TicketReused, anomaly.Kind);
 
         var stats = await CreateTicketService(verify, clock)
-            .GetCheckInStatsAsync(staffUserId, isPlatformAdmin: false, database.EventId);
+            .GetCheckInStatsAsync(staffUserId, database.EventId);
         Assert.NotNull(stats);
         Assert.Equal(1, stats.CheckedIn);
         Assert.Equal(1, stats.Sold);

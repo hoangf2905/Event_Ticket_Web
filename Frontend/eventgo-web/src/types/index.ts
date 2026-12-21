@@ -143,6 +143,14 @@ export interface CheckInStatsResponse {
   sold: number;
 }
 
+/** UC20 bước 3: tài khoản Nhân viên check-in tìm theo email. */
+export interface StaffLookupResponse {
+  userId: string;
+  fullName: string;
+  email: string;
+  alreadyAssigned: boolean;
+}
+
 /** Phân công nhân viên check-in cho sự kiện (UC20). */
 export interface EventStaffAssignmentResponse {
   id: string;

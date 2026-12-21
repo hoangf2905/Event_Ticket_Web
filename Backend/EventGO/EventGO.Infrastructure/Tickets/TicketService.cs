@@ -97,6 +97,16 @@ public class TicketService : ITicketService
         var access = await AuthorizeScanAsync(staffUserId, eventId, cancellationToken);
         if (access.Rejection is { } rejection)
         {
+            // Sơ đồ 4A: quét ngoài giờ bị từ chối và ghi log (UC25).
+            if (rejection.Error == TicketCheckInError.OutsideWindow)
+            {
+                await RecordAnomalyAsync(
+                    eventId,
+                    staffUserId,
+                    await FindTicketAsync(request, cancellationToken),
+                    rejection);
+            }
+
             return rejection;
         }
 
@@ -142,6 +152,15 @@ public class TicketService : ITicketService
             return reused;
         }
 
+        // NFR14: tra được một lượt check-in từ log (kèm CorrelationId của request).
+        _logger.LogInformation(
+            "Check-in vé {TicketId} tại sự kiện {EventId} bởi nhân viên {StaffUserId}, phân công {AssignmentId}, cổng {GateName}",
+            ticket.Id,
+            eventId,
+            staffUserId,
+            access.AssignmentId,
+            request.GateName?.Trim());
+
         found.Status = ticket.Status.ToString();
         found.IsCheckedIn = true;
         found.CheckedInAt = now;
@@ -150,18 +169,11 @@ public class TicketService : ITicketService
 
     public async Task<CheckInStatsResponse?> GetCheckInStatsAsync(
         Guid userId,
-        bool isPlatformAdmin,
         Guid eventId,
         CancellationToken cancellationToken = default)
     {
-        if (isPlatformAdmin)
-        {
-            if (!await _dbContext.Events.AnyAsync(x => x.Id == eventId, cancellationToken))
-            {
-                return null;
-            }
-        }
-        else if (await _authorizer.GetActiveStaffAssignmentIdAsync(eventId, userId, cancellationToken) is null)
+        // FR47: cho nhân viên được phân công và Ban tổ chức của sự kiện.
+        if (await _authorizer.GetActiveStaffAssignmentIdAsync(eventId, userId, cancellationToken) is null)
         {
             var membership = await _authorizer.GetMembershipForEventAsync(eventId, userId, cancellationToken);
             if (membership is null || !OrganizationPermissions.CanManageEvents(membership.Role))
@@ -263,6 +275,7 @@ public class TicketService : ITicketService
             TicketCheckInError.WrongEvent => CheckInAnomalyKind.WrongEvent,
             TicketCheckInError.AlreadyCheckedIn => CheckInAnomalyKind.TicketReused,
             TicketCheckInError.TicketNotValid => CheckInAnomalyKind.TicketNotUsable,
+            TicketCheckInError.OutsideWindow => CheckInAnomalyKind.OutsideWindow,
             _ => (CheckInAnomalyKind?)null
         };
         if (kind is null)

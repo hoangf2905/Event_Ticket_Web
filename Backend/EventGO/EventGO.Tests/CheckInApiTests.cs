@@ -119,15 +119,15 @@ public sealed class CheckInApiTests : IAsyncLifetime
         var staff = await _kit.CreateStaffAsync();
         await _kit.AssignAsync(organizer.OwnerToken, eventB, staff.Email);
 
-        // UC21 ngoại lệ 3: "Sai sự kiện", không lộ thông tin khách của sự kiện khác.
+        // UC21 ngoại lệ 3, sơ đồ 4S: 400 "Sai sự kiện", không lộ thông tin khách của sự kiện khác.
         var validate = await _kit.ValidateAsync(staff.Token, eventB, ticket.QrToken);
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, validate.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, validate.StatusCode);
         var validateBody = await ReadJsonAsync(validate);
         Assert.Equal("TICKET_WRONG_EVENT", validateBody.GetProperty("error").GetProperty("code").GetString());
         Assert.False(validateBody.TryGetProperty("ticket", out _));
 
         var checkIn = await _kit.CheckInAsync(staff.Token, eventB, ticket.QrToken);
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, checkIn.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, checkIn.StatusCode);
         Assert.Equal("TICKET_WRONG_EVENT", await ErrorCodeAsync(checkIn));
 
         await using var scope = _factory.Services.CreateAsyncScope();
@@ -149,12 +149,13 @@ public sealed class CheckInApiTests : IAsyncLifetime
         var staff = await _kit.CreateStaffAsync();
         await _kit.AssignAsync(organizer.OwnerToken, eventId, staff.Email);
 
+        // Sơ đồ 4S: vé không tồn tại → 400 "Không hợp lệ" kèm lý do.
         var fakeQr = await _kit.CheckInAsync(staff.Token, eventId, "qr-gia-mao");
-        Assert.Equal(HttpStatusCode.NotFound, fakeQr.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, fakeQr.StatusCode);
         Assert.Equal("TICKET_NOT_FOUND", await ErrorCodeAsync(fakeQr));
 
         var fakeCode = await _kit.CheckInByCodeAsync(staff.Token, eventId, "TKT-0000-0000-0000");
-        Assert.Equal(HttpStatusCode.NotFound, fakeCode.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, fakeCode.StatusCode);
 
         await using var scope = _factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<EventGoDbContext>();
@@ -185,7 +186,7 @@ public sealed class CheckInApiTests : IAsyncLifetime
         var ofCancelledEvent = await _kit.SeedTicketAsync(cancelledEvent, organizer.OwnerId);
         await _kit.UpdateEventAsync(cancelledEvent, x => x.Status = EventStatus.Cancelled);
 
-        // UC21 ngoại lệ 4: từ chối và nêu lý do.
+        // UC21 ngoại lệ 4: từ chối và nêu lý do; sơ đồ 4S: vé đã hủy → 409.
         foreach (var (eventId, qrToken, reason) in new[]
         {
             (liveEvent, refunded.QrToken, "ORDER_REFUNDED"),
@@ -195,14 +196,14 @@ public sealed class CheckInApiTests : IAsyncLifetime
         })
         {
             var validate = await _kit.ValidateAsync(staff.Token, eventId, qrToken);
-            Assert.Equal(HttpStatusCode.UnprocessableEntity, validate.StatusCode);
+            Assert.Equal(HttpStatusCode.Conflict, validate.StatusCode);
             var body = await ReadJsonAsync(validate);
             Assert.Equal("TICKET_NOT_VALID", body.GetProperty("error").GetProperty("code").GetString());
             Assert.Equal(reason, body.GetProperty("reason").GetString());
             Assert.False(string.IsNullOrWhiteSpace(body.GetProperty("message").GetString()));
 
             var checkIn = await _kit.CheckInAsync(staff.Token, eventId, qrToken);
-            Assert.Equal(HttpStatusCode.UnprocessableEntity, checkIn.StatusCode);
+            Assert.Equal(HttpStatusCode.Conflict, checkIn.StatusCode);
             Assert.Equal(reason, (await ReadJsonAsync(checkIn)).GetProperty("reason").GetString());
         }
 
@@ -241,7 +242,7 @@ public sealed class CheckInApiTests : IAsyncLifetime
 
         // UC21 ngoại lệ 5: mở 2 giờ trước giờ bắt đầu, đóng lúc kết thúc.
         var early = await _kit.CheckInAsync(staff.Token, tooEarly, earlyTicket.QrToken);
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, early.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, early.StatusCode);
         var earlyBody = await ReadJsonAsync(early);
         Assert.Equal("CHECK_IN_OUTSIDE_WINDOW", earlyBody.GetProperty("error").GetProperty("code").GetString());
         var window = earlyBody.GetProperty("window");
@@ -252,13 +253,19 @@ public sealed class CheckInApiTests : IAsyncLifetime
         Assert.Equal("CHECK_IN_OUTSIDE_WINDOW", await ErrorCodeAsync(validateEarly));
 
         var late = await _kit.CheckInAsync(staff.Token, ended, endedTicket.QrToken);
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, late.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, late.StatusCode);
         Assert.Equal("CHECK_IN_OUTSIDE_WINDOW", await ErrorCodeAsync(late));
 
+        // Sơ đồ 4A: quét ngoài giờ bị từ chối và ghi log (UC25); tra cứu thì không ghi.
         await using var scope = _factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<EventGoDbContext>();
         Assert.Equal(0, await db.CheckIns.CountAsync());
-        Assert.Equal(0, await db.CheckInAnomalies.CountAsync());
+        var anomalies = await db.CheckInAnomalies.ToListAsync();
+        Assert.Equal(2, anomalies.Count);
+        Assert.All(anomalies, x => Assert.Equal(CheckInAnomalyKind.OutsideWindow, x.Kind));
+        Assert.Equal(
+            new[] { earlyTicket.TicketId, endedTicket.TicketId }.Order(),
+            anomalies.Select(x => x.TicketId!.Value).Order());
     }
 
     [Fact]
@@ -323,6 +330,9 @@ public sealed class CheckInApiTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Forbidden, (await _kit.StatsAsync(otherStaff.Token, eventId)).StatusCode);
         var otherOrganizer = await _kit.CreateOrganizerAsync();
         Assert.Equal(HttpStatusCode.Forbidden, (await _kit.StatsAsync(otherOrganizer.OwnerToken, eventId)).StatusCode);
+        // FR47: số liệu cho nhân viên và Ban tổ chức của sự kiện, không mở cho vai khác.
+        var admin = await _kit.CreateAccountAsync("admin", SystemRoles.PlatformAdmin);
+        Assert.Equal(HttpStatusCode.Forbidden, (await _kit.StatsAsync(admin.Token, eventId)).StatusCode);
     }
 
     [Fact]

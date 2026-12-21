@@ -78,20 +78,7 @@ public sealed class EventStaffService : IEventStaffService
         }
 
         // UC20 ngoại lệ 1: chỉ tài khoản Nhân viên check-in đang hoạt động.
-        var normalizedEmail = request.StaffEmail.Trim().ToUpperInvariant();
-        var staffRole = SystemRoles.CheckInStaff.ToUpperInvariant();
-        var staff = await (
-            from user in _dbContext.Users.AsNoTracking()
-            where user.NormalizedEmail == normalizedEmail
-                && user.IsActive
-                && (
-                    from userRole in _dbContext.UserRoles
-                    join role in _dbContext.Roles on userRole.RoleId equals role.Id
-                    where userRole.UserId == user.Id && role.NormalizedName == staffRole
-                    select userRole.UserId
-                ).Any()
-            select new { user.Id, user.Email, user.FullName }
-        ).SingleOrDefaultAsync(cancellationToken);
+        var staff = await FindActiveStaffAsync(request.StaffEmail, cancellationToken);
 
         if (staff is null)
         {
@@ -261,6 +248,59 @@ public sealed class EventStaffService : IEventStaffService
     private bool IsClosed(Event evt) =>
         evt.Status is EventStatus.Cancelled or EventStatus.Completed
         || evt.EndsAt <= _timeProvider.GetUtcNow();
+
+    public async Task<EventStaffResult<StaffLookupResponse>> LookupStaffAsync(
+        Guid eventId,
+        Guid currentUserId,
+        bool isPlatformAdmin,
+        string email,
+        CancellationToken cancellationToken = default)
+    {
+        var error = await AuthorizeAsync(eventId, currentUserId, isPlatformAdmin, cancellationToken);
+        if (error != EventStaffError.None)
+        {
+            return new(null, error);
+        }
+
+        var staff = await FindActiveStaffAsync(email, cancellationToken);
+        if (staff is null)
+        {
+            return new(null, EventStaffError.StaffNotFound);
+        }
+
+        // UC20 ngoại lệ 2: cho BTC biết trước người này đã được phân công.
+        var alreadyAssigned = await _dbContext.EventStaffAssignments.AnyAsync(
+            x => x.EventId == eventId && x.StaffUserId == staff.Id && x.IsActive,
+            cancellationToken);
+
+        return new(
+            new StaffLookupResponse(staff.Id, staff.FullName, staff.Email ?? string.Empty, alreadyAssigned),
+            EventStaffError.None);
+    }
+
+    private sealed record StaffAccount(Guid Id, string? Email, string FullName);
+
+    /// <summary>
+    /// Tài khoản đang hoạt động, có vai Nhân viên check-in, theo email (không phân biệt hoa
+    /// thường). Tài khoản vai khác coi như không có, để BTC không dò được email khách hàng.
+    /// </summary>
+    private Task<StaffAccount?> FindActiveStaffAsync(string email, CancellationToken cancellationToken)
+    {
+        var normalizedEmail = email.Trim().ToUpperInvariant();
+        var staffRole = SystemRoles.CheckInStaff.ToUpperInvariant();
+        return (
+            from user in _dbContext.Users.AsNoTracking()
+            where user.NormalizedEmail == normalizedEmail
+                && user.IsActive
+                && (
+                    from userRole in _dbContext.UserRoles
+                    join role in _dbContext.Roles on userRole.RoleId equals role.Id
+                    where userRole.UserId == user.Id && role.NormalizedName == staffRole
+                    select userRole.UserId
+                ).Any()
+            select new StaffAccount(user.Id, user.Email, user.FullName)
+        ).SingleOrDefaultAsync(cancellationToken);
+    }
 
     private async Task<EventStaffError> AuthorizeAsync(
         Guid eventId,

@@ -77,8 +77,22 @@ public class CheckInEventResponse
     public DateTimeOffset CheckInClosesAt { get; set; }
 }
 
+/// <summary>UC20 bước 3: tài khoản Nhân viên check-in tìm thấy theo email, để BTC chọn.</summary>
+public sealed record StaffLookupResponse(Guid UserId, string FullName, string Email, bool AlreadyAssigned);
+
 public interface IEventStaffService
 {
+    /// <summary>
+    /// UC20 bước 3: tìm tài khoản Nhân viên check-in đang hoạt động theo email.
+    /// Không thay đổi gì; StaffNotFound khi email không thuộc tài khoản nào như vậy (ngoại lệ 1).
+    /// </summary>
+    Task<EventStaffResult<StaffLookupResponse>> LookupStaffAsync(
+        Guid eventId,
+        Guid currentUserId,
+        bool isPlatformAdmin,
+        string email,
+        CancellationToken cancellationToken = default);
+
     /// <param name="isPlatformAdmin">UC20: Admin được phân công cho mọi sự kiện.</param>
     Task<EventStaffResult<List<EventStaffAssignmentResponse>>> GetAsync(
         Guid eventId,

@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using EventGO.API.Extensions;
 using EventGO.Application.Authentication;
 using EventGO.Application.Events;
@@ -36,6 +37,30 @@ public sealed class EventStaffController : ControllerBase
             eventId,
             userId,
             IsPlatformAdmin,
+            cancellationToken);
+
+        return result.Error == EventStaffError.None
+            ? Ok(result.Data)
+            : Error(result.Error);
+    }
+
+    /// <summary>UC20 bước 3: tìm tài khoản Nhân viên check-in theo email trước khi phân công.</summary>
+    [HttpGet("lookup")]
+    public async Task<IActionResult> Lookup(
+        Guid eventId,
+        [FromQuery, Required, EmailAddress, StringLength(256)] string email,
+        CancellationToken cancellationToken)
+    {
+        if (User.GetUserId() is not { } userId)
+        {
+            return Unauthorized();
+        }
+
+        var result = await _eventStaffService.LookupStaffAsync(
+            eventId,
+            userId,
+            IsPlatformAdmin,
+            email,
             cancellationToken);
 
         return result.Error == EventStaffError.None

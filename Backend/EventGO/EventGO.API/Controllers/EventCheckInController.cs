@@ -1,5 +1,4 @@
 using EventGO.API.Extensions;
-using EventGO.Application.Authentication;
 using EventGO.Application.Tickets;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -73,18 +72,14 @@ public sealed class EventCheckInController : ControllerBase
             return Unauthorized();
         }
 
-        var stats = await _ticketService.GetCheckInStatsAsync(
-            userId,
-            User.IsInRole(SystemRoles.PlatformAdmin),
-            eventId,
-            cancellationToken);
+        var stats = await _ticketService.GetCheckInStatsAsync(userId, eventId, cancellationToken);
 
         return stats is null
             ? StatusCode(
                 StatusCodes.Status403Forbidden,
                 ApiError(
                     "FORBIDDEN",
-                    "Chỉ nhân viên được phân công, Ban tổ chức của sự kiện hoặc Admin xem được số liệu check-in."))
+                    "Chỉ nhân viên được phân công hoặc Ban tổ chức của sự kiện xem được số liệu check-in."))
             : Ok(stats);
     }
 
@@ -94,15 +89,17 @@ public sealed class EventCheckInController : ControllerBase
         TicketCheckInError.Forbidden => StatusCode(
             StatusCodes.Status403Forbidden,
             ApiError("CHECK_IN_NOT_ASSIGNED", "Bạn chưa được phân công soát vé cho sự kiện này.")),
-        TicketCheckInError.OutsideWindow => UnprocessableEntity(new
+        // Sơ đồ 4S: không tồn tại / sai sự kiện / ngoài giờ → 400 "Không hợp lệ" + lý do;
+        // đã sử dụng / đã hủy → 409.
+        TicketCheckInError.OutsideWindow => BadRequest(new
         {
             error = new { code = "CHECK_IN_OUTSIDE_WINDOW" },
             message = "Ngoài thời gian check-in của sự kiện.",
             window = new { opensAt = result.Window!.OpensAt, closesAt = result.Window.ClosesAt }
         }),
-        TicketCheckInError.TicketNotFound => NotFound(
+        TicketCheckInError.TicketNotFound => BadRequest(
             ApiError("TICKET_NOT_FOUND", "Không hợp lệ: vé không tồn tại hoặc mã sai.")),
-        TicketCheckInError.WrongEvent => UnprocessableEntity(
+        TicketCheckInError.WrongEvent => BadRequest(
             ApiError("TICKET_WRONG_EVENT", "Sai sự kiện: vé này không thuộc sự kiện đang soát.")),
         TicketCheckInError.AlreadyCheckedIn => Conflict(new
         {
@@ -110,7 +107,7 @@ public sealed class EventCheckInController : ControllerBase
             message = "Không hợp lệ – đã sử dụng.",
             ticket = result.Ticket
         }),
-        TicketCheckInError.TicketNotValid => UnprocessableEntity(new
+        TicketCheckInError.TicketNotValid => Conflict(new
         {
             error = new { code = "TICKET_NOT_VALID" },
             message = NotValidMessage(result.Reason),

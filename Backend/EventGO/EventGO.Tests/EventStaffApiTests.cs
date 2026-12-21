@@ -366,6 +366,42 @@ public sealed class EventStaffApiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Lookup_by_email_finds_check_in_staff_before_assigning()
+    {
+        // UC20 bước 3–4: tìm nhân viên theo email, chọn rồi mới xác nhận phân công.
+        var organizer = await _kit.CreateOrganizerAsync();
+        var eventId = await _kit.SeedEventAsync(organizer.OrganizationId, organizer.OwnerId);
+        var staff = await _kit.CreateStaffAsync();
+        var customer = await _kit.CreateAccountAsync("customer", SystemRoles.Customer);
+        string Path(string email) => $"/api/events/{eventId}/staff/lookup?email={Uri.EscapeDataString(email)}";
+
+        var found = await _kit.SendAsync(HttpMethod.Get, Path($"  {staff.Email.ToUpperInvariant()} "), organizer.OwnerToken);
+        Assert.Equal(HttpStatusCode.OK, found.StatusCode);
+        var body = await ReadJsonAsync(found);
+        Assert.Equal(staff.UserId, body.GetProperty("userId").GetGuid());
+        Assert.Equal(staff.Email, body.GetProperty("email").GetString());
+        Assert.False(string.IsNullOrWhiteSpace(body.GetProperty("fullName").GetString()));
+        Assert.False(body.GetProperty("alreadyAssigned").GetBoolean());
+        // Tra cứu không phân công, không gửi thông báo.
+        Assert.Empty(_factory.EventStaffNotifier.Sent);
+
+        await _kit.AssignAsync(organizer.OwnerToken, eventId, staff.Email);
+        var again = await ReadJsonAsync(await _kit.SendAsync(HttpMethod.Get, Path(staff.Email), organizer.OwnerToken));
+        Assert.True(again.GetProperty("alreadyAssigned").GetBoolean());
+
+        // UC20 ngoại lệ 1: không phải tài khoản Nhân viên check-in.
+        var notStaff = await _kit.SendAsync(HttpMethod.Get, Path(customer.Email), organizer.OwnerToken);
+        Assert.Equal(HttpStatusCode.NotFound, notStaff.StatusCode);
+        Assert.Equal("STAFF_NOT_FOUND", await ErrorCodeAsync(notStaff));
+
+        // NFR01: BTC tổ chức khác không tra cứu được trên sự kiện này.
+        var other = await _kit.CreateOrganizerAsync();
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            (await _kit.SendAsync(HttpMethod.Get, Path(staff.Email), other.OwnerToken)).StatusCode);
+    }
+
+    [Fact]
     public async Task Organizer_of_other_org_cannot_assign()
     {
         // NFR01: Ban tổ chức chỉ thao tác dữ liệu sự kiện của mình.
