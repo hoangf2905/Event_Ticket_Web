@@ -24,10 +24,12 @@ using EventGO.Infrastructure.Orders;
 using EventGO.Infrastructure.Payments;
 using EventGO.Infrastructure.Reservations;
 using EventGO.Application.Authorization;
+using EventGO.Application.Chat;
 using EventGO.Application.Events;
 using EventGO.Application.Storage;
 using EventGO.Application.Tickets;
 using EventGO.Infrastructure.Authorization;
+using EventGO.Infrastructure.Chat;
 using EventGO.Infrastructure.Email;
 using EventGO.Infrastructure.Events;
 using EventGO.Infrastructure.Storage;
@@ -208,6 +210,8 @@ public static class DependencyInjection
         services.AddScoped<IEventChangeNotifier, SmtpEventChangeNotifier>();
         services.AddOptions<EventApprovalOptions>()
             .Bind(configuration.GetSection(EventApprovalOptions.SectionName));
+        services.AddOptions<GeminiOptions>()
+            .Bind(configuration.GetSection(GeminiOptions.SectionName));
         services
             .AddOptions<TicketQrOptions>()
             .Bind(configuration.GetSection(TicketQrOptions.SectionName))
