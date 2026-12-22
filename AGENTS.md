@@ -10,9 +10,9 @@ Other members own authentication/profile UI, frontend layout/routing/auth state,
 
 ## Current authorization
 
-- Initial planning is complete. The user approved the whole plan and continuous autonomous execution in the next session: build/test, restore project dependencies, implement assigned tasks, update checklists/PROGRESS.md and commit locally using existing Git identity. Do not push, merge, create PRs or deploy. Business-policy and foreign-ownership gates remain binding.
+- Initial planning is complete. The user approved the whole plan and continuous autonomous execution in the next session: build/test, restore project dependencies, implement assigned tasks, update checklists/PROGRESS.md and commit locally using existing Git identity. The latest user instruction authorizes pushing the verified tranche and merging through a PR if normal checks allow it. Never deploy production. Business-policy and foreign-ownership gates remain binding.
 - The Page is the assigned requirements source. Do not edit it or existing specifications. Missing FR03/FR24/FR36/FR41/FR62/FR63 details and the FR21 integration conflict are recorded in `docs/superpowers/tracking/AUDIT.md` and the corresponding tasks.
-- The implementation plan is approved. Execute feasible tasks in dependency order; record blocked tasks and continue. Approval does not supply missing FR policies. Current branch: codex/eventgo-verification (approved roadmap branch); do not commit to main.
+- The implementation plan is approved. Execute feasible tasks in dependency order; record blocked tasks and continue. Approval does not supply missing FR policies. Current publishing branch: test/reservation-lifecycle (renamed at user request); do not make implementation commits directly on main.
 - After implementation approval, follow the approved task/dependency order. Local commits use the existing Git identity. Branch creation and changes in another member's scope still need clear authorization. Never commit to a shared branch without permission. Never deploy production.
 
 ## Process and evidence
@@ -29,3 +29,9 @@ Other members own authentication/profile UI, frontend layout/routing/auth state,
 ## Tracking
 
 Start at `docs/superpowers/tracking/ROADMAP.md`. Technical steps are in `docs/superpowers/plans/2026-12-22-eventgo-implementation.md`; ticket checklists are in `docs/superpowers/tracking/EPIC-01.md` through `EPIC-05.md`.
+
+## Git naming and publishing preference
+
+- Latest user instruction: do not add `codex` or other agent identity prefixes/suffixes to branch names, commit subjects or PR titles. Use ordinary repository names such as test/reservation-lifecycle or feature/voucher-pricing; preserve existing Git identity and do not add AI coauthor signatures.
+- The previously local-only restriction was superseded for this verified tranche: push, create PR and merge are authorized if tests/review and normal GitHub requirements permit. Do not bypass required reviews/checks, force-push or touch another member's PR. Never deploy production.
+- Historical branch names in earlier audit evidence describe the old session; the current branch name above is authoritative.

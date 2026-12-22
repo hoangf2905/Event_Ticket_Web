@@ -74,13 +74,15 @@ Khả năng song song ở cấp ticket: 005/006/007 sau 004; 025 sau policy FR03
 ## Gates và kế hoạch branch/PR
 
 - Implementation plan đã được duyệt; Các TASK bị Qxx chặn phải dừng tại gate; kế hoạch sẽ được bổ sung signature/schema/test giá trị nghiệp vụ sau khi có spec. Không dùng fixture thay quyết định của nhóm.
-- Branch `codex/eventgo-verification` đã tạo và có local checkpoints; các branch đề xuất khác chưa tạo: `codex/order-cancellation`, `codex/voucher-pricing`, `codex/refund-integration`, `codex/event-statistics`, `codex/purchase-concurrency`, `codex/account-lockout`. Chốt convention/base với nhóm ở Q09 trước khi tạo.
+- Current branch: `test/reservation-lifecycle`. Các branch dự kiến sau khi gỡ business gates: `feature/order-cancellation`, `feature/voucher-pricing`, `feature/refund-integration`, `feature/event-statistics`, `test/purchase-concurrency`, `feature/account-lockout`. Không thêm agent prefix/suffix vào branch/commit/PR names.
 - Chia logical commit theo task có deliverable độc lập; không commit test-only RED. Có thể gộp verification không đổi code thành evidence update. Mỗi PR tương ứng subsystem sau regression, mặc định draft **chỉ khi user yêu cầu tạo PR**.
-- Quyền local commit chỉ có sau khi duyệt implementation, dùng identity hiện có; không commit trực tiếp main, không push/PR/merge/rebase/delete branch tự động, không deploy.
-- Native execution theo dependency là đề xuất để hạn chế đụng shared files; dùng Superpowers executing-plans sau duyệt. Chưa có task implementation nào được đánh dấu xong.
+- Dùng Git identity hiện có; không implementation commit trực tiếp main. User mới cho phép push/PR/merge phần đã verified nếu normal checks đạt; không force/admin bypass hoặc production deploy.
+- Native execution được sử dụng theo dependency; 17 tasks verified, 23 business/spec/ownership-blocked. Production business logic không thay đổi trong tranche đã kiểm chứng.
 
 ## Còn bị chặn
 
 User đã duyệt execution toàn kế hoạch; Q01/Q09 đã xử lý bằng branch local và test environment biệt lập. Q02–Q08 chưa có nội dung nghiệp vụ/quyền sửa cụ thể: xem từng task BLOCKED trong PROGRESS.md. Không tự suy ra policy từ approval. Không cần lập kế hoạch lại: tiếp tục đúng task sau khi dependency tương ứng được cung cấp.
 
 Local checkpoints: `32e0d3e` (approved plan + baseline), `0d5fcb9` (31 coverage cases + lifecycle races). Final evidence: Backend338/338, Frontend33/33, builds pass; xem [PROGRESS](../../../PROGRESS.md) để tiếp tục.
+
+Latest publishing preference: current branch `test/reservation-lifecycle`; push/PR/merge of verified tranche authorized subject to normal checks. Future branch names use test/ or feature/ without agent tags. See [Q02–Q08 proposed decisions](BLOCKER-DECISIONS.md); business approval is still pending.

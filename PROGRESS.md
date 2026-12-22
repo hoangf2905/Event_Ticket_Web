@@ -1,10 +1,10 @@
 # EventGO — Progress
 
-Plan: [implementation plan](docs/superpowers/plans/2026-12-22-eventgo-implementation.md). Branch: `codex/eventgo-verification`. Base: `29a00cc`.
+Plan: [implementation plan](docs/superpowers/plans/2026-12-22-eventgo-implementation.md). Branch: `test/reservation-lifecycle`. Base: `29a00cc`.
 
 ## Authorization and resume
 
-User approved continuous execution of all feasible tasks, tests, fixes and local commits; no push/merge/PR/deploy. Missing business FRs and other members ownership remain gates. Resume from the table and evidence below, compare Git first; do not plan again.
+User approved continuous execution of all feasible tasks, tests, fixes and local commits. Latest instruction now also allows publishing/merging this verified tranche through normal GitHub checks; no production deploy. Missing business FRs and other members ownership remain gates. Resume from the table and evidence below, compare Git first; do not plan again.
 
 Q01: dependency restore/build authorized. SQL tests may only create GUID-named test catalogs on confirmed local instance, never application/staging/production DB. Q09: roadmap verification branch created; new PR #45 is Admin order lookup owned by another member and must not be changed. Q02–Q08 remain unresolved business/ownership gates.
 
@@ -62,7 +62,7 @@ Q01: dependency restore/build authorized. SQL tests may only create GUID-named t
 
 ## Next action
 
-No executable approved task remains without Q02–Q08 spec/ownership input. Resume the exact BLOCKED row when its named prerequisite is supplied; read the recorded verification/commits first and do not re-plan or reimplement DONE tasks. Keep this local branch and Superpowers workspace; no push/PR/merge.
+No executable approved task remains without Q02–Q08 spec/ownership input. Resume the exact BLOCKED row when its named prerequisite is supplied; read the recorded verification/commits first and do not re-plan or reimplement DONE tasks. Keep the Superpowers workspace for the incomplete plan; current user also permits normal GitHub publishing/merge of the verified tranche.
 
 - TASK-001.01: DONE — solution build exit 0 (24 existing warnings); foundation.trx 21/21 PASS, API host/health/auth start verified.
 
@@ -177,6 +177,12 @@ Review rulings: business-policy/foreign-owner tasks remain BLOCKED as specified;
 
 - `32e0d3e` — `docs(plan): record approved execution and verified baseline`.
 - `0d5fcb9` — `test(reservation): verify HTTP contracts and SQL lifecycle races` (7 new test files / 31 cases; no production behavior changes).
-- Final documentation checkpoint records these hashes and remaining gates. Keep branch `codex/eventgo-verification`, do not merge/push/create PR. Test/build artifacts and Superpowers workspace remain ignored and preserved for this incomplete plan.
+- Final documentation checkpoint records these hashes and remaining gates. Current branch was renamed to `test/reservation-lifecycle`; the latest user instruction permits publishing/merge after checks. Test/build artifacts and Superpowers workspace remain ignored and preserved for this incomplete plan.
 
 Execution stopped because every remaining planned task has an explicit spec/business/ownership blocker, not because tests failed or quota ran out. The next session should consume Q02–Q08 answers as available, unlock corresponding rows and continue the same plan; do not redo the 17 DONE tasks.
+
+## Latest Git authorization and blocker proposals
+
+User now authorizes publishing verified work and merging if checks allow it. The earlier no-push/no-PR/no-merge instruction applied to the prior session only. Renamed local branch to test/reservation-lifecycle without rewriting the three completed checkpoint commits; future branch/commit/PR names have no agent identity prefix/suffix. PR #45 remains another member's work and is not included.
+
+[Q02–Q08 decisions](docs/superpowers/tracking/BLOCKER-DECISIONS.md) now lists the missing information, recommended defaults, exact money/count formulas and ownership boundaries for every gate. Every recommendation is PROPOSED, not approved; all 23 blocked task rows stay blocked until the appropriate business/file permission response arrives. Pre-publish full Backend regression passed 338/338 (0 skip), Frontend helper tests passed 33/33; no completed feature beyond the tested tranche is claimed.
