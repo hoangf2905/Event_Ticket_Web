@@ -3,6 +3,7 @@ import { Link, Outlet, useNavigate, useSearchParams, useLocation } from "react-r
 import { Ticket, User, Sparkles, Shield, Briefcase, Search, X, ChevronDown, LogOut, ShoppingBag, ScanLine } from "lucide-react";
 import { useAuthStore } from "../../stores/useAuthStore";
 import { ORGANIZER_APPLICATION_PATH } from "../../lib/roles";
+import { ChatWidget } from "../../components/chat/ChatWidget";
 
 const navCategories = [
   { label: "Âm nhạc", slug: "am-nhac", icon: "♫" },
@@ -306,6 +307,8 @@ export const CustomerLayout = () => {
           </div>
         </div>
       </footer>
+
+      <ChatWidget />
     </div>
   );
 };
