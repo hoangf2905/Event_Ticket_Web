@@ -221,6 +221,7 @@ public static class DependencyInjection
         services.AddHttpContextAccessor();
         services.AddScoped<IAdminAuditLogger, AdminAuditLogger>();
         services.AddScoped<IAdminAuditLogQueryService, AdminAuditLogQueryService>();
+        services.AddScoped<IAdminOrderQueryService, AdminOrderQueryService>();
         services.AddScoped<IOrganizationAuthorizer, OrganizationAuthorizer>();
         services.AddScoped<IOrganizationService, OrganizationService>();
         services.AddScoped<IOrganizerApplicationService, OrganizerApplicationService>();
