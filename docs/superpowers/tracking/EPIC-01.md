@@ -57,7 +57,7 @@ AC có command/pass counts; SQL-required tests thực chạy, không SKIP; regre
 
 ### Commit History
 
-Verification checkpoint: xem PROGRESS.md và Git log; solution build exit 0 (24 existing warnings); foundation.trx 21/21 PASS, API host/health/auth start verified. Sau approval, ghi hash/message/verification cho logical commit. Không commit trực tiếp shared branch; verification không đổi source chỉ cần evidence update.
+`32e0d3e` — `docs(plan): record approved execution and verified baseline`. Existing implementation được kiểm chứng; không tạo lại source.
 
 ## TICKET-002 — Database & EF Core
 
@@ -113,7 +113,7 @@ AC có command/pass counts; SQL-required tests thực chạy, không SKIP; regre
 
 ### Commit History
 
-Verification checkpoint: xem PROGRESS.md và Git log; sql-baseline.trx 7/7 PASS, 0 SKIP on confirmed local SQL Express GUID test catalogs; migrations/procedures and refresh roundtrip. Sau approval, ghi hash/message/verification cho logical commit. Không commit trực tiếp shared branch; verification không đổi source chỉ cần evidence update.
+`32e0d3e` — `docs(plan): record approved execution and verified baseline`. Existing implementation được kiểm chứng; không tạo lại source.
 
 ## TICKET-003 — Frontend Foundation
 
@@ -170,7 +170,7 @@ AC có command/pass counts; SQL-required tests thực chạy, không SKIP; regre
 
 ### Commit History
 
-Verification checkpoint: xem PROGRESS.md và Git log; npm build exit 0 (existing >500kB chunk warning); npm test 33/33; owned Vite HTTP200/src/main.tsx, process stopped. Sau approval, ghi hash/message/verification cho logical commit. Không commit trực tiếp shared branch; verification không đổi source chỉ cần evidence update.
+`32e0d3e` — `docs(plan): record approved execution and verified baseline`. Existing implementation được kiểm chứng; không tạo lại source.
 
 ## TICKET-004 — Register & Login API
 
@@ -225,7 +225,7 @@ AC có command/pass counts; SQL-required tests thực chạy, không SKIP; regre
 
 ### Commit History
 
-Verification checkpoint: xem PROGRESS.md và Git log; baseline.trx AuthenticationApiTests all PASS; foundation.trx 21/21 including register/login. Sau approval, ghi hash/message/verification cho logical commit. Không commit trực tiếp shared branch; verification không đổi source chỉ cần evidence update.
+`32e0d3e` — `docs(plan): record approved execution and verified baseline`. Existing implementation được kiểm chứng; không tạo lại source.
 
 ## TICKET-005 — User Profile API
 
@@ -280,7 +280,7 @@ AC có command/pass counts; SQL-required tests thực chạy, không SKIP; regre
 
 ### Commit History
 
-Verification checkpoint: xem PROGRESS.md và Git log; baseline.trx Me_and_profile_update_enforce_auth_and_allowlist PASS. Sau approval, ghi hash/message/verification cho logical commit. Không commit trực tiếp shared branch; verification không đổi source chỉ cần evidence update.
+`32e0d3e` — `docs(plan): record approved execution and verified baseline`. Existing implementation được kiểm chứng; không tạo lại source.
 
 ## TICKET-006 — Password Management
 
@@ -337,7 +337,7 @@ AC có command/pass counts; SQL-required tests thực chạy, không SKIP; regre
 
 ### Commit History
 
-Verification checkpoint: xem PROGRESS.md và Git log; baseline.trx AuthenticationApiTests/PasswordResetApiTests PASS; sql-baseline.trx SqlServerPasswordResetTests PASS (single-winner real SQL). Sau approval, ghi hash/message/verification cho logical commit. Không commit trực tiếp shared branch; verification không đổi source chỉ cần evidence update.
+`32e0d3e` — `docs(plan): record approved execution and verified baseline`. Existing implementation được kiểm chứng; không tạo lại source.
 
 ## TICKET-007 — Refresh Token
 
@@ -393,4 +393,4 @@ AC có command/pass counts; SQL-required tests thực chạy, không SKIP; regre
 
 ### Commit History
 
-Verification checkpoint: xem PROGRESS.md và Git log; baseline.trx TokenLifecycleTests PASS; sql-baseline.trx concurrent refresh + migration roundtrip PASS. Sau approval, ghi hash/message/verification cho logical commit. Không commit trực tiếp shared branch; verification không đổi source chỉ cần evidence update.
+`32e0d3e` — `docs(plan): record approved execution and verified baseline`. Existing implementation được kiểm chứng; không tạo lại source.

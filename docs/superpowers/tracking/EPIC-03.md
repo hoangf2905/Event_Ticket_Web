@@ -59,7 +59,7 @@ AC có command/pass counts; SQL-required tests thực chạy, không SKIP; regre
 
 ### Commit History
 
-Local baseline checkpoint: 32e0d3e; test additions await final regression/review checkpoint. Sau approval, ghi hash/message/verification cho logical commit. Không commit trực tiếp shared branch; verification không đổi source chỉ cần evidence update.
+`0d5fcb9` — `test(reservation): verify HTTP contracts and SQL lifecycle races`. Chỉ các TASK đã checked có coverage hoàn tất; task/policy còn BLOCKED xem PROGRESS.md.
 
 ## TICKET-013 — Cancel Order
 
@@ -119,7 +119,7 @@ AC có command/pass counts; SQL-required tests thực chạy, không SKIP; regre
 
 ### Commit History
 
-Local baseline checkpoint: 32e0d3e; test additions await final regression/review checkpoint. Sau approval, ghi hash/message/verification cho logical commit. Không commit trực tiếp shared branch; verification không đổi source chỉ cần evidence update.
+Chưa có implementation commit cho ticket này. `0d5fcb9` chỉ lưu tracking/review/regression evidence; không nghĩa là feature hoặc contract gate đã hoàn tất.
 
 ## TICKET-014 — My Orders API
 
@@ -174,7 +174,7 @@ AC có command/pass counts; SQL-required tests thực chạy, không SKIP; regre
 
 ### Commit History
 
-Verification checkpoint: xem PROGRESS.md và Git log; baseline.trx OrdersApiTests 2/2 PASS: auth/ownership/items/latest-payment/sort. Sau approval, ghi hash/message/verification cho logical commit. Không commit trực tiếp shared branch; verification không đổi source chỉ cần evidence update.
+`32e0d3e` — `docs(plan): record approved execution and verified baseline`. Existing implementation được kiểm chứng; không tạo lại source.
 
 ## TICKET-015 — Voucher Management
 
@@ -236,7 +236,7 @@ AC có command/pass counts; SQL-required tests thực chạy, không SKIP; regre
 
 ### Commit History
 
-Local baseline checkpoint: 32e0d3e; test additions await final regression/review checkpoint. Sau approval, ghi hash/message/verification cho logical commit. Không commit trực tiếp shared branch; verification không đổi source chỉ cần evidence update.
+Chưa có implementation commit cho ticket này. `0d5fcb9` chỉ lưu tracking/review/regression evidence; không nghĩa là feature hoặc contract gate đã hoàn tất.
 
 ## TICKET-016 — Voucher Validation & Pricing
 
@@ -298,4 +298,4 @@ AC có command/pass counts; SQL-required tests thực chạy, không SKIP; regre
 
 ### Commit History
 
-Local baseline checkpoint: 32e0d3e; test additions await final regression/review checkpoint. Sau approval, ghi hash/message/verification cho logical commit. Không commit trực tiếp shared branch; verification không đổi source chỉ cần evidence update.
+Chưa có implementation commit cho ticket này. `0d5fcb9` chỉ lưu tracking/review/regression evidence; không nghĩa là feature hoặc contract gate đã hoàn tất.

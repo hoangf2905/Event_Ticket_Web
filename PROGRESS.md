@@ -172,3 +172,11 @@ Review rulings: business-policy/foreign-owner tasks remain BLOCKED as specified;
 - New SQL row-lock review test: **1/1 pass** (`review-race.trx`); no second reviewer pass was dispatched, per Superpowers one-fix-pass workflow.
 - Markdown/task consistency check: 40 unique task rows; 17 checked task IDs match plan/Epic checklists; 23 exact blockers; all local links resolve and fences balanced. `git diff --check` clean.
 - Remaining limitations: Q02–Q08, one deferred minor deterministic SQL multi-item service rollback/retry test, and existing NuGet/analyzer/chunk warnings. No claim of completed voucher/refund/revenue/lockout policy or actual executable gateway purchase journey.
+
+## Local commits and resume checkpoint
+
+- `32e0d3e` — `docs(plan): record approved execution and verified baseline`.
+- `0d5fcb9` — `test(reservation): verify HTTP contracts and SQL lifecycle races` (7 new test files / 31 cases; no production behavior changes).
+- Final documentation checkpoint records these hashes and remaining gates. Keep branch `codex/eventgo-verification`, do not merge/push/create PR. Test/build artifacts and Superpowers workspace remain ignored and preserved for this incomplete plan.
+
+Execution stopped because every remaining planned task has an explicit spec/business/ownership blocker, not because tests failed or quota ran out. The next session should consume Q02–Q08 answers as available, unlock corresponding rows and continue the same plan; do not redo the 17 DONE tasks.

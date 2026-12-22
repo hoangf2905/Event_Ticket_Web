@@ -59,7 +59,7 @@ AC có command/pass counts; SQL-required tests thực chạy, không SKIP; regre
 
 ### Commit History
 
-Local baseline checkpoint: 32e0d3e; test additions await final regression/review checkpoint. Sau approval, ghi hash/message/verification cho logical commit. Không commit trực tiếp shared branch; verification không đổi source chỉ cần evidence update.
+Chưa có implementation commit cho ticket này. `0d5fcb9` chỉ lưu tracking/review/regression evidence; không nghĩa là feature hoặc contract gate đã hoàn tất.
 
 ## TICKET-023 — Concurrency & Overselling Testing
 
@@ -116,7 +116,7 @@ AC có command/pass counts; SQL-required tests thực chạy, không SKIP; regre
 
 ### Commit History
 
-Local baseline checkpoint: 32e0d3e; test additions await final regression/review checkpoint. Sau approval, ghi hash/message/verification cho logical commit. Không commit trực tiếp shared branch; verification không đổi source chỉ cần evidence update.
+`0d5fcb9` — `test(reservation): verify HTTP contracts and SQL lifecycle races`. Chỉ các TASK đã checked có coverage hoàn tất; task/policy còn BLOCKED xem PROGRESS.md.
 
 ## TICKET-024 — Payment Callback Idempotency Testing
 
@@ -173,7 +173,7 @@ AC có command/pass counts; SQL-required tests thực chạy, không SKIP; regre
 
 ### Commit History
 
-Local baseline checkpoint: 32e0d3e; test additions await final regression/review checkpoint. Sau approval, ghi hash/message/verification cho logical commit. Không commit trực tiếp shared branch; verification không đổi source chỉ cần evidence update.
+`0d5fcb9` — `test(reservation): verify HTTP contracts and SQL lifecycle races`. Chỉ các TASK đã checked có coverage hoàn tất; task/policy còn BLOCKED xem PROGRESS.md.
 
 ## TICKET-025 — Account Lockout
 
@@ -230,4 +230,4 @@ AC có command/pass counts; SQL-required tests thực chạy, không SKIP; regre
 
 ### Commit History
 
-Local baseline checkpoint: 32e0d3e; test additions await final regression/review checkpoint. Sau approval, ghi hash/message/verification cho logical commit. Không commit trực tiếp shared branch; verification không đổi source chỉ cần evidence update.
+Chưa có implementation commit cho ticket này. `0d5fcb9` chỉ lưu tracking/review/regression evidence; không nghĩa là feature hoặc contract gate đã hoàn tất.

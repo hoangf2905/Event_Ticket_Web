@@ -56,7 +56,7 @@ AC có command/pass counts; SQL-required tests thực chạy, không SKIP; regre
 
 ### Commit History
 
-Verification checkpoint: xem PROGRESS.md và Git log; baseline.trx TicketTypeApiTests PASS; sql-baseline.trx capacity/disable races PASS. Sau approval, ghi hash/message/verification cho logical commit. Không commit trực tiếp shared branch; verification không đổi source chỉ cần evidence update.
+`32e0d3e` — `docs(plan): record approved execution and verified baseline`. Existing implementation được kiểm chứng; không tạo lại source.
 
 ## TICKET-009 — Ticket Reservation API
 
@@ -113,7 +113,7 @@ AC có command/pass counts; SQL-required tests thực chạy, không SKIP; regre
 
 ### Commit History
 
-Local baseline checkpoint: 32e0d3e; test additions await final regression/review checkpoint. Sau approval, ghi hash/message/verification cho logical commit. Không commit trực tiếp shared branch; verification không đổi source chỉ cần evidence update.
+`0d5fcb9` — `test(reservation): verify HTTP contracts and SQL lifecycle races`. Chỉ các TASK đã checked có coverage hoàn tất; task/policy còn BLOCKED xem PROGRESS.md.
 
 ## TICKET-010 — Atomic Reservation Stored Procedure
 
@@ -168,7 +168,7 @@ AC có command/pass counts; SQL-required tests thực chạy, không SKIP; regre
 
 ### Commit History
 
-Verification checkpoint: xem PROGRESS.md và Git log; sql-baseline.trx SqlServerReservationProcedureTests 3/3 PASS incl last-ticket/rollback/idempotent transitions. Sau approval, ghi hash/message/verification cho logical commit. Không commit trực tiếp shared branch; verification không đổi source chỉ cần evidence update.
+`32e0d3e` — `docs(plan): record approved execution and verified baseline`. Existing implementation được kiểm chứng; không tạo lại source.
 
 ## TICKET-011 — Reservation Expiration Worker
 
@@ -226,6 +226,6 @@ AC có command/pass counts; SQL-required tests thực chạy, không SKIP; regre
 
 ### Commit History
 
-Local baseline checkpoint: 32e0d3e; test additions await final regression/review checkpoint. Sau approval, ghi hash/message/verification cho logical commit. Không commit trực tiếp shared branch; verification không đổi source chỉ cần evidence update.
+`0d5fcb9` — `test(reservation): verify HTTP contracts and SQL lifecycle races`. Chỉ các TASK đã checked có coverage hoàn tất; task/policy còn BLOCKED xem PROGRESS.md.
 
 Q02 remains open for product hold/sweep settings; both worker verification tasks are complete on explicit fixture settings. Ticket stays PARTIAL until that dependency is confirmed.

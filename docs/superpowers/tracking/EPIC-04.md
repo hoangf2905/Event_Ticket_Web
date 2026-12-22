@@ -62,7 +62,7 @@ AC có command/pass counts; SQL-required tests thực chạy, không SKIP; regre
 
 ### Commit History
 
-Local baseline checkpoint: 32e0d3e; test additions await final regression/review checkpoint. Sau approval, ghi hash/message/verification cho logical commit. Không commit trực tiếp shared branch; verification không đổi source chỉ cần evidence update.
+Chưa có implementation commit cho ticket này. `0d5fcb9` chỉ lưu tracking/review/regression evidence; không nghĩa là feature hoặc contract gate đã hoàn tất.
 
 ## TICKET-018 — Refund Approval
 
@@ -123,7 +123,7 @@ AC có command/pass counts; SQL-required tests thực chạy, không SKIP; regre
 
 ### Commit History
 
-Local baseline checkpoint: 32e0d3e; test additions await final regression/review checkpoint. Sau approval, ghi hash/message/verification cho logical commit. Không commit trực tiếp shared branch; verification không đổi source chỉ cần evidence update.
+Chưa có implementation commit cho ticket này. `0d5fcb9` chỉ lưu tracking/review/regression evidence; không nghĩa là feature hoặc contract gate đã hoàn tất.
 
 ## TICKET-019 — Event Cancellation Handling
 
@@ -182,7 +182,7 @@ AC có command/pass counts; SQL-required tests thực chạy, không SKIP; regre
 
 ### Commit History
 
-Local baseline checkpoint: 32e0d3e; test additions await final regression/review checkpoint. Sau approval, ghi hash/message/verification cho logical commit. Không commit trực tiếp shared branch; verification không đổi source chỉ cần evidence update.
+Chưa có implementation commit cho ticket này. `0d5fcb9` chỉ lưu tracking/review/regression evidence; không nghĩa là feature hoặc contract gate đã hoàn tất.
 
 ## TICKET-020 — Ticket Sales Statistics API
 
@@ -241,7 +241,7 @@ AC có command/pass counts; SQL-required tests thực chạy, không SKIP; regre
 
 ### Commit History
 
-Local baseline checkpoint: 32e0d3e; test additions await final regression/review checkpoint. Sau approval, ghi hash/message/verification cho logical commit. Không commit trực tiếp shared branch; verification không đổi source chỉ cần evidence update.
+Chưa có implementation commit cho ticket này. `0d5fcb9` chỉ lưu tracking/review/regression evidence; không nghĩa là feature hoặc contract gate đã hoàn tất.
 
 ## TICKET-021 — Revenue Statistics API
 
@@ -299,4 +299,4 @@ AC có command/pass counts; SQL-required tests thực chạy, không SKIP; regre
 
 ### Commit History
 
-Local baseline checkpoint: 32e0d3e; test additions await final regression/review checkpoint. Sau approval, ghi hash/message/verification cho logical commit. Không commit trực tiếp shared branch; verification không đổi source chỉ cần evidence update.
+Chưa có implementation commit cho ticket này. `0d5fcb9` chỉ lưu tracking/review/regression evidence; không nghĩa là feature hoặc contract gate đã hoàn tất.
