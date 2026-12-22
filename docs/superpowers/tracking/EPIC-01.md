@@ -1,10 +1,10 @@
 # EPIC-01 — Checklist
 
-**DRAFT / PAUSED.** Nguồn nghiệp vụ: [Page](https://chatgpt.com/space/page_ef4ec095a67481919a4066d20569bf57). [Audit](AUDIT.md) có file/line, kết quả lệnh và Q01–Q09. [Technical plan](../plans/2026-12-22-eventgo-implementation.md) có bước từng task. Owner: người dùng theo Page; không làm thay module nhóm.
+**APPROVED — execution/checkpoints in [PROGRESS.md](../../../PROGRESS.md).** Nguồn nghiệp vụ: [Page](https://chatgpt.com/space/page_ef4ec095a67481919a4066d20569bf57). [Audit](AUDIT.md) có file/line, kết quả lệnh và Q01–Q09. [Technical plan](../plans/2026-12-22-eventgo-implementation.md) có bước từng task. Owner: người dùng theo Page; không làm thay module nhóm.
 
 ## TICKET-001 — Backend Clean Architecture
 
-Status: DONE (execution verification; evidence in PROGRESS.md)
+Status: DONE (execution; actual evidence and remaining gates in PROGRESS.md)
 Priority: P0
 Dependencies: Q01/Q09
 Related FR: —
@@ -61,7 +61,7 @@ Verification checkpoint: xem PROGRESS.md và Git log; solution build exit 0 (24 
 
 ## TICKET-002 — Database & EF Core
 
-Status: DONE (execution verification; evidence in PROGRESS.md)
+Status: DONE (execution; actual evidence and remaining gates in PROGRESS.md)
 Priority: P0
 Dependencies: 001; Q01
 Related FR: —
@@ -117,7 +117,7 @@ Verification checkpoint: xem PROGRESS.md và Git log; sql-baseline.trx 7/7 PASS,
 
 ## TICKET-003 — Frontend Foundation
 
-Status: DONE (execution verification; evidence in PROGRESS.md)
+Status: DONE (execution; actual evidence and remaining gates in PROGRESS.md)
 Priority: P0
 Dependencies: 001; Q01
 Related FR: —
@@ -174,7 +174,7 @@ Verification checkpoint: xem PROGRESS.md và Git log; npm build exit 0 (existing
 
 ## TICKET-004 — Register & Login API
 
-Status: DONE (execution verification; evidence in PROGRESS.md)
+Status: DONE (execution; actual evidence and remaining gates in PROGRESS.md)
 Priority: P0
 Dependencies: 001/002
 Related FR: —
@@ -229,7 +229,7 @@ Verification checkpoint: xem PROGRESS.md và Git log; baseline.trx Authenticatio
 
 ## TICKET-005 — User Profile API
 
-Status: DONE (execution verification; evidence in PROGRESS.md)
+Status: DONE (execution; actual evidence and remaining gates in PROGRESS.md)
 Priority: P1
 Dependencies: 004
 Related FR: —
@@ -284,7 +284,7 @@ Verification checkpoint: xem PROGRESS.md và Git log; baseline.trx Me_and_profil
 
 ## TICKET-006 — Password Management
 
-Status: DONE (execution verification; evidence in PROGRESS.md)
+Status: DONE (execution; actual evidence and remaining gates in PROGRESS.md)
 Priority: P0
 Dependencies: 004/005; Q01
 Related FR: —
@@ -341,7 +341,7 @@ Verification checkpoint: xem PROGRESS.md và Git log; baseline.trx Authenticatio
 
 ## TICKET-007 — Refresh Token
 
-Status: DONE (execution verification; evidence in PROGRESS.md)
+Status: DONE (execution; actual evidence and remaining gates in PROGRESS.md)
 Priority: P0
 Dependencies: 004/006
 Related FR: —

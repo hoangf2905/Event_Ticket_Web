@@ -1,10 +1,10 @@
 # EPIC-02 — Checklist
 
-**DRAFT / PAUSED.** Nguồn nghiệp vụ: [Page](https://chatgpt.com/space/page_ef4ec095a67481919a4066d20569bf57). [Audit](AUDIT.md) có file/line, kết quả lệnh và Q01–Q09. [Technical plan](../plans/2026-12-22-eventgo-implementation.md) có bước từng task. Owner: người dùng theo Page; không làm thay module nhóm.
+**APPROVED — execution/checkpoints in [PROGRESS.md](../../../PROGRESS.md).** Nguồn nghiệp vụ: [Page](https://chatgpt.com/space/page_ef4ec095a67481919a4066d20569bf57). [Audit](AUDIT.md) có file/line, kết quả lệnh và Q01–Q09. [Technical plan](../plans/2026-12-22-eventgo-implementation.md) có bước từng task. Owner: người dùng theo Page; không làm thay module nhóm.
 
 ## TICKET-008 — Ticket Type Management
 
-Status: DONE (execution verification; evidence in PROGRESS.md)
+Status: DONE (execution; actual evidence and remaining gates in PROGRESS.md)
 Priority: P0
 Dependencies: 002/004; authorization hiện hữu
 Related FR: —
@@ -60,7 +60,7 @@ Verification checkpoint: xem PROGRESS.md và Git log; baseline.trx TicketTypeApi
 
 ## TICKET-009 — Ticket Reservation API
 
-Status: PARTIAL (audit 2026-12-22; chưa hoàn thành)
+Status: PARTIAL (execution; actual evidence and remaining gates in PROGRESS.md)
 Priority: P0
 Dependencies: 008; Q02
 Related FR: —
@@ -80,7 +80,7 @@ Invalid/duplicate không trừ thêm stock; same key/body cùng id; foreign owne
 ### Implementation Tasks
 
 - [ ] TASK-009.01 — Chốt hold policy và chạy service baseline
-- [ ] TASK-009.02 — Bổ sung reservation HTTP contract tests
+- [x] TASK-009.02 — Bổ sung reservation HTTP contract tests
 
 ### Files to Create
 
@@ -113,11 +113,11 @@ AC có command/pass counts; SQL-required tests thực chạy, không SKIP; regre
 
 ### Commit History
 
-Chưa có commit của kế hoạch này. Sau approval, ghi hash/message/verification cho logical commit. Không commit trực tiếp shared branch; verification không đổi source chỉ cần evidence update.
+Local baseline checkpoint: 32e0d3e; test additions await final regression/review checkpoint. Sau approval, ghi hash/message/verification cho logical commit. Không commit trực tiếp shared branch; verification không đổi source chỉ cần evidence update.
 
 ## TICKET-010 — Atomic Reservation Stored Procedure
 
-Status: DONE (execution verification; evidence in PROGRESS.md)
+Status: DONE (execution; actual evidence and remaining gates in PROGRESS.md)
 Priority: P0
 Dependencies: 002/009
 Related FR: —
@@ -172,7 +172,7 @@ Verification checkpoint: xem PROGRESS.md và Git log; sql-baseline.trx SqlServer
 
 ## TICKET-011 — Reservation Expiration Worker
 
-Status: PARTIAL (audit 2026-12-22; chưa hoàn thành)
+Status: PARTIAL (execution; actual evidence and remaining gates in PROGRESS.md)
 Priority: P0
 Dependencies: 009/010; Q02; Payment contract
 Related FR: —
@@ -191,8 +191,8 @@ Converted không bị release; expire/retry đúng 1 lần; worker tick/cancel/e
 
 ### Implementation Tasks
 
-- [ ] TASK-011.01 — Bổ sung SQL expiry/payment races
-- [ ] TASK-011.02 — Bổ sung worker lifecycle test
+- [x] TASK-011.01 — Bổ sung SQL expiry/payment races
+- [x] TASK-011.02 — Bổ sung worker lifecycle test
 
 ### Files to Create
 
@@ -226,4 +226,6 @@ AC có command/pass counts; SQL-required tests thực chạy, không SKIP; regre
 
 ### Commit History
 
-Chưa có commit của kế hoạch này. Sau approval, ghi hash/message/verification cho logical commit. Không commit trực tiếp shared branch; verification không đổi source chỉ cần evidence update.
+Local baseline checkpoint: 32e0d3e; test additions await final regression/review checkpoint. Sau approval, ghi hash/message/verification cho logical commit. Không commit trực tiếp shared branch; verification không đổi source chỉ cần evidence update.
+
+Q02 remains open for product hold/sweep settings; both worker verification tasks are complete on explicit fixture settings. Ticket stays PARTIAL until that dependency is confirmed.

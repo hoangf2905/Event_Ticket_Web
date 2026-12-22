@@ -10,11 +10,11 @@
 
 **Spec:** [Page được người dùng giao](https://chatgpt.com/space/page_ef4ec095a67481919a4066d20569bf57), 25 tickets; existing [authentication API](../../../Backend/docs/api/authentication.md), [ticket types](../../../Backend/docs/api/ticket-types.md), [reservation idempotency](../../../Backend/docs/api/reservation-idempotency.md), [events](../../../Backend/docs/api/events.md), [organization authorization](../../../Backend/docs/api/organization-authorization.md). Đây là nguồn có sẵn, không sửa spec trong task. FR còn thiếu/xung đột phải qua gates trong [AUDIT](../tracking/AUDIT.md).
 
-**Status:** DRAFT / PAUSED, source `29a00cc`, ngày 2026-12-22. User yêu cầu “Dừng lại để tôi duyệt kế hoạch.” Chưa task nào được thực thi/commit. Đây là kế hoạch nhiều subsystem: mỗi nhóm Epic có thể duyệt riêng; các task sau contract gate chưa đủ điều kiện execution cho tới khi exact schema/signatures/examples được bổ sung từ spec và duyệt.
+**Status:** APPROVED. User authorized continuous execution, tests and local commits. 17/40 tasks verified; 23 BLOCKED by missing policy/ownership gates. Final full Backend 338/338 (SQL included), frontend33/33; independent review Important coverage fix verified. Checkpoint in [PROGRESS.md](../../../PROGRESS.md).
 
 ## Global Constraints
 
-- “Chưa sửa source code.” “Chưa cài package.” “Chưa chạy Migration.” “Chưa thay đổi Database.” “Chưa commit hoặc push.” Áp dụng phiên planning hiện tại.
+- “Chưa sửa source code.” “Chưa cài package.” “Chưa chạy Migration.” “Chưa thay đổi Database.” “Chưa commit hoặc push.” Giới hạn của phiên planning trước; user đã cho phép execution/restore/test/local commit trong phiên tiếp theo. Không dùng approval để tự đặt policy còn thiếu.
 - “Không tự ý mở rộng phạm vi hoặc làm thay công việc của thành viên khác.”
 - “Không sử dụng database giả lập để kết luận tính đúng đắn của SQL Server Stored Procedure và concurrency.”
 - “Không được đánh dấu hoàn thành nếu chưa có bằng chứng kiểm chứng thực tế.”
@@ -52,7 +52,7 @@ Thứ tự/parallelism/gates ở [ROADMAP](../tracking/ROADMAP.md). Trong tài l
 
 ## TICKET-001 — Backend Clean Architecture
 
-Status UNVERIFIED; dependencies: Q01/Q09. Checklist/file map: [EPIC-01](../tracking/EPIC-01.md). Related FR: —.
+Status DONE; dependencies: Q01/Q09. Checklist/file map: [EPIC-01](../tracking/EPIC-01.md). Related FR: —.
 
 ### TASK-001.01 — Build/start baseline hiện hữu
 
@@ -75,7 +75,7 @@ dotnet test Backend/EventGO/EventGO.Tests/EventGO.Tests.csproj --no-restore --fi
 **Completion condition:** Expected ở bước Verify đạt bằng chứng thực; AC trong Epic và gates của ticket đều thỏa.
 ## TICKET-002 — Database & EF Core
 
-Status UNVERIFIED; dependencies: 001; Q01. Checklist/file map: [EPIC-01](../tracking/EPIC-01.md). Related FR: —.
+Status DONE; dependencies: 001; Q01. Checklist/file map: [EPIC-01](../tracking/EPIC-01.md). Related FR: —.
 
 ### TASK-002.01 — Kiểm chứng schema/migration hiện hữu trên SQL Server test
 
@@ -96,7 +96,7 @@ dotnet test Backend/EventGO/EventGO.Tests/EventGO.Tests.csproj --no-restore --fi
 **Completion condition:** Expected ở bước Verify đạt bằng chứng thực; AC trong Epic và gates của ticket đều thỏa.
 ## TICKET-003 — Frontend Foundation
 
-Status UNVERIFIED; dependencies: 001; Q01. Checklist/file map: [EPIC-01](../tracking/EPIC-01.md). Related FR: —.
+Status DONE; dependencies: 001; Q01. Checklist/file map: [EPIC-01](../tracking/EPIC-01.md). Related FR: —.
 
 ### TASK-003.01 — Kiểm chứng build/dev server frontend
 
@@ -120,7 +120,7 @@ npm run dev -- --host 127.0.0.1
 **Completion condition:** Expected ở bước Verify đạt bằng chứng thực; AC trong Epic và gates của ticket đều thỏa.
 ## TICKET-004 — Register & Login API
 
-Status UNVERIFIED; dependencies: 001/002. Checklist/file map: [EPIC-01](../tracking/EPIC-01.md). Related FR: —.
+Status DONE; dependencies: 001/002. Checklist/file map: [EPIC-01](../tracking/EPIC-01.md). Related FR: —.
 
 ### TASK-004.01 — Chạy register/login regression hiện hữu
 
@@ -141,7 +141,7 @@ dotnet test Backend/EventGO/EventGO.Tests/EventGO.Tests.csproj --no-restore --fi
 **Completion condition:** Expected ở bước Verify đạt bằng chứng thực; AC trong Epic và gates của ticket đều thỏa.
 ## TICKET-005 — User Profile API
 
-Status UNVERIFIED; dependencies: 004. Checklist/file map: [EPIC-01](../tracking/EPIC-01.md). Related FR: —.
+Status DONE; dependencies: 004. Checklist/file map: [EPIC-01](../tracking/EPIC-01.md). Related FR: —.
 
 ### TASK-005.01 — Chạy profile allowlist/authorization regression
 
@@ -162,7 +162,7 @@ dotnet test Backend/EventGO/EventGO.Tests/EventGO.Tests.csproj --no-restore --fi
 **Completion condition:** Expected ở bước Verify đạt bằng chứng thực; AC trong Epic và gates của ticket đều thỏa.
 ## TICKET-006 — Password Management
 
-Status UNVERIFIED; dependencies: 004/005; Q01. Checklist/file map: [EPIC-01](../tracking/EPIC-01.md). Related FR: —.
+Status DONE; dependencies: 004/005; Q01. Checklist/file map: [EPIC-01](../tracking/EPIC-01.md). Related FR: —.
 
 ### TASK-006.01 — Chạy password management regression và SQL race hiện hữu
 
@@ -183,7 +183,7 @@ dotnet test Backend/EventGO/EventGO.Tests/EventGO.Tests.csproj --no-restore --fi
 **Completion condition:** Expected ở bước Verify đạt bằng chứng thực; AC trong Epic và gates của ticket đều thỏa.
 ## TICKET-007 — Refresh Token
 
-Status UNVERIFIED; dependencies: 004/006. Checklist/file map: [EPIC-01](../tracking/EPIC-01.md). Related FR: —.
+Status DONE; dependencies: 004/006. Checklist/file map: [EPIC-01](../tracking/EPIC-01.md). Related FR: —.
 
 ### TASK-007.01 — Chạy token lifecycle/SQL rotation regression
 
@@ -204,7 +204,7 @@ dotnet test Backend/EventGO/EventGO.Tests/EventGO.Tests.csproj --no-restore --fi
 **Completion condition:** Expected ở bước Verify đạt bằng chứng thực; AC trong Epic và gates của ticket đều thỏa.
 ## TICKET-008 — Ticket Type Management
 
-Status UNVERIFIED; dependencies: 002/004; authorization hiện hữu. Checklist/file map: [EPIC-02](../tracking/EPIC-02.md). Related FR: —.
+Status DONE; dependencies: 002/004; authorization hiện hữu. Checklist/file map: [EPIC-02](../tracking/EPIC-02.md). Related FR: —.
 
 ### TASK-008.01 — Chạy ticket type API và SQL mutation regression
 
@@ -252,14 +252,14 @@ dotnet test Backend/EventGO/EventGO.Tests/EventGO.Tests.csproj --no-restore --fi
 
 **Interfaces:** Consumes interfaces .01 và GET/DELETE /api/reservations/{id}. Produces HTTP tests; không mock ReservationService. Header thiếu/empty/>128 → 400; mismatched same key → 409; foreign owner → 404; closed hold không được release lần hai.
 
-- [ ] **Step 2 — Verify/test first:** Tạo ReservationsApiTests.cs dùng existing AuthApiFactory + TestReservationDatabaseOperations chỉ cho HTTP contract. Cases: Reservations_require_authentication, Foreign_owner_cannot_read_or_cancel, Invalid_key_and_payload_leave_stock_unchanged, Duplicate_request_returns_same_reservation, Expires_at_boundary_returns_expired. Dùng controlled clock hiện hữu; nếu cần override clock chỉ trong test host.
-- [ ] **Step 4 — Verify:** Assertions có response và DB counters; TTL equality: response.ExpiresAt == clock.UtcNow + approvedDuration. Tests có thể GREEN ngay vì bổ sung coverage; không cố làm RED bằng sửa logic đúng.
+- [x] **Step 2 — Verify/test first:** Tạo ReservationsApiTests.cs dùng existing AuthApiFactory + TestReservationDatabaseOperations chỉ cho HTTP contract. Cases: Reservations_require_authentication, Foreign_owner_cannot_read_or_cancel, Invalid_key_and_payload_leave_stock_unchanged, Duplicate_request_returns_same_reservation, Expires_at_boundary_returns_expired. Dùng controlled clock hiện hữu; nếu cần override clock chỉ trong test host.
+- [x] **Step 4 — Verify:** Assertions có response và DB counters; TTL equality: response.ExpiresAt == clock.UtcNow + approvedDuration. Tests có thể GREEN ngay vì bổ sung coverage; không cố làm RED bằng sửa logic đúng.
 
 ```powershell
 dotnet test Backend/EventGO/EventGO.Tests/EventGO.Tests.csproj --no-restore --filter FullyQualifiedName~ReservationsApiTests
 ```
 
-- [ ] **Review/checkpoint:** Kiểm tra AC, output/skip và scope; cập nhật evidence, commit theo quy tắc chung.
+- [x] **Review/checkpoint:** Kiểm tra AC, output/skip và scope; cập nhật evidence, commit theo quy tắc chung.
 Ví dụ assertions cho `Invalid_key_and_payload_leave_stock_unchanged` (fixture đã có stock):
 
 ```csharp
@@ -272,7 +272,7 @@ Assert.Equal(0, reservationRowsForRequest);
 **Completion condition:** Expected ở bước Verify đạt bằng chứng thực; AC trong Epic và gates của ticket đều thỏa.
 ## TICKET-010 — Atomic Reservation Stored Procedure
 
-Status UNVERIFIED; dependencies: 002/009. Checklist/file map: [EPIC-02](../tracking/EPIC-02.md). Related FR: —.
+Status DONE; dependencies: 002/009. Checklist/file map: [EPIC-02](../tracking/EPIC-02.md). Related FR: —.
 
 ### TASK-010.01 — Chạy SQL procedure atomicity/rollback suite hiện hữu
 
@@ -303,14 +303,14 @@ Status PARTIAL; dependencies: 009/010; Q02; Payment contract. Checklist/file map
 
 **Interfaces:** Consumes IReservationExpirationService.ExpireDueAsync(ct), IPaymentCompletionService.CompleteVerifiedPaymentAsync(paymentId, providerTransactionId, ct). Produces SQL regression; không sửa payment owner khi fail.
 
-- [ ] **Step 2 — Verify/test first:** Tạo SqlServerReservationExpirationTests.cs, reuse SqlServerProcedureTestDatabase. Seed hold/order/payment hợp lệ; context riêng cho ExpireDueAsync và CompleteVerifiedPaymentAsync; release start gate cùng lúc. Cases: Paid_conversion_is_never_released, Simultaneous_expiry_and_conversion_preserve_inventory, Repeated_expiry_releases_once. Test trước/đúng/sau ExpiresAt dựa Q02 và current late-payment error contract.
-- [ ] **Step 4 — Verify:** Final state chỉ 1 winner: converted→sold quantity q/reserved0/tickets q; expired→sold0/reserved0/no tickets. Không mất/nhả vé đã trả hợp lệ. Khác late-payment policy được ghi gate, không tự refund.
+- [x] **Step 2 — Verify/test first:** Tạo SqlServerReservationExpirationTests.cs, reuse SqlServerProcedureTestDatabase. Seed hold/order/payment hợp lệ; context riêng cho ExpireDueAsync và CompleteVerifiedPaymentAsync; release start gate cùng lúc. Cases: Paid_conversion_is_never_released, Simultaneous_expiry_and_conversion_preserve_inventory, Repeated_expiry_releases_once. Test trước/đúng/sau ExpiresAt dựa Q02 và current late-payment error contract.
+- [x] **Step 4 — Verify:** Final state chỉ 1 winner: converted→sold quantity q/reserved0/tickets q; expired→sold0/reserved0/no tickets. Không mất/nhả vé đã trả hợp lệ. Khác late-payment policy được ghi gate, không tự refund.
 
 ```powershell
 dotnet test Backend/EventGO/EventGO.Tests/EventGO.Tests.csproj --no-restore --filter FullyQualifiedName~SqlServerReservationExpirationTests
 ```
 
-- [ ] **Review/checkpoint:** Kiểm tra AC, output/skip và scope; cập nhật evidence, commit theo quy tắc chung.
+- [x] **Review/checkpoint:** Kiểm tra AC, output/skip và scope; cập nhật evidence, commit theo quy tắc chung.
 Ví dụ assertions của `Paid_conversion_is_never_released` sau conversion hợp lệ và sweep:
 
 ```csharp
@@ -330,18 +330,18 @@ Assert.Equal(0, expiredBySweep);
 
 **Interfaces:** Consumes BackgroundService.StartAsync/StopAsync và ExpireDueAsync; produces lifecycle/diagnostic tests. Spy chỉ chứng minh scheduling, SQL correctness thuộc .01.
 
-- [ ] **Step 2 — Verify/test first:** Tạo ReservationExpirationWorkerTests.cs start/stop chính ReservationExpirationWorker với IServiceScopeFactory test và spy expiration adapter (không mock inventory business logic). Interval test ngắn chỉ fixture; TaskCompletionSource/chờ có timeout để quan sát tick, không sleep dài. Cases: Positive_interval_invokes_expiration, Disabled_interval_does_not_sweep, Sweep_failure_is_logged_and_next_tick_runs, Stop_cancels_without_later_sweeps.
-- [ ] **Step 4 — Verify:** Observed ticks/scopes và Error log được assert; clean cancellation trong timeout; không gọi external email/bootstrap. Không thêm production timer abstraction nếu không cần.
+- [x] **Step 2 — Verify/test first:** Tạo ReservationExpirationWorkerTests.cs start/stop chính ReservationExpirationWorker với IServiceScopeFactory test và spy expiration adapter (không mock inventory business logic). Interval test ngắn chỉ fixture; TaskCompletionSource/chờ có timeout để quan sát tick, không sleep dài. Cases: Positive_interval_invokes_expiration, Disabled_interval_does_not_sweep, Sweep_failure_is_logged_and_next_tick_runs, Stop_cancels_without_later_sweeps.
+- [x] **Step 4 — Verify:** Observed ticks/scopes và Error log được assert; clean cancellation trong timeout; không gọi external email/bootstrap. Không thêm production timer abstraction nếu không cần.
 
 ```powershell
 dotnet test Backend/EventGO/EventGO.Tests/EventGO.Tests.csproj --no-restore --filter FullyQualifiedName~ReservationExpirationWorkerTests
 ```
 
-- [ ] **Review/checkpoint:** Kiểm tra AC, output/skip và scope; cập nhật evidence, commit theo quy tắc chung.
+- [x] **Review/checkpoint:** Kiểm tra AC, output/skip và scope; cập nhật evidence, commit theo quy tắc chung.
 **Completion condition:** Expected ở bước Verify đạt bằng chứng thực; AC trong Epic và gates của ticket đều thỏa.
 ## TICKET-012 — Create Order
 
-Status PARTIAL; dependencies: 009/010/011. Checklist/file map: [EPIC-03](../tracking/EPIC-03.md). Related FR: —.
+Status DONE; dependencies: 009/010/011. Checklist/file map: [EPIC-03](../tracking/EPIC-03.md). Related FR: —.
 
 ### TASK-012.01 — Bổ sung create-order API failure/ownership tests
 
@@ -351,14 +351,14 @@ Status PARTIAL; dependencies: 009/010/011. Checklist/file map: [EPIC-03](../trac
 
 **Interfaces:** Consumes POST /api/orders/CreateOrderRequest, IOrderService.CreateAsync. Produces owner/expiry/snapshot/unique API assertions.
 
-- [ ] **Step 2 — Verify/test first:** Tạo OrderCreationApiTests.cs: Cannot_create_order_for_foreign_hold, Expired_or_closed_hold_creates_no_order, Duplicate_order_is_conflict, Client_total_cannot_override_snapshot. Seed q=2/unitPriceSnapshot=250000 chỉ fixture; gửi extra totalAmount=1 và assert server total=500000. Không mock OrderService.
-- [ ] **Step 4 — Verify:** Foreign hold 404; expired/closed conflict, no new rows; duplicate conflict, exactly 1 order; inventory không reserve lần nữa.
+- [x] **Step 2 — Verify/test first:** Tạo OrderCreationApiTests.cs: Cannot_create_order_for_foreign_hold, Expired_or_closed_hold_creates_no_order, Duplicate_order_is_conflict, Client_total_cannot_override_snapshot. Seed q=2/unitPriceSnapshot=250000 chỉ fixture; gửi extra totalAmount=1 và assert server total=500000. Không mock OrderService.
+- [x] **Step 4 — Verify:** Foreign hold 404; expired/closed conflict, no new rows; duplicate conflict, exactly 1 order; inventory không reserve lần nữa.
 
 ```powershell
 dotnet test Backend/EventGO/EventGO.Tests/EventGO.Tests.csproj --no-restore --filter FullyQualifiedName~OrderCreationApiTests
 ```
 
-- [ ] **Review/checkpoint:** Kiểm tra AC, output/skip và scope; cập nhật evidence, commit theo quy tắc chung.
+- [x] **Review/checkpoint:** Kiểm tra AC, output/skip và scope; cập nhật evidence, commit theo quy tắc chung.
 Ví dụ assertions của `Client_total_cannot_override_snapshot` với fixture 2 vé, snapshot 250000 và extra client totalAmount=1:
 
 ```csharp
@@ -377,14 +377,14 @@ Assert.Equal(reservedBeforeCreate, inventory.ReservedQuantity);
 
 **Interfaces:** Consumes OrderService.CreateAsync và dbo reservation lock. Produces proof DB unique claim/transaction. Nếu lỗi event lifecycle/callback owner khác, tạo BUG và báo trước sửa.
 
-- [ ] **Step 2 — Verify/test first:** Tạo SqlServerOrderCreationTests.cs, reuse SQL fixture; 2 contexts/gate gọi CreateAsync cùng hold. Case Concurrent_create_for_same_hold_creates_one_order; verify unique index + quantity + persisted order-items. Chạy snapshot service regression cùng suite.
-- [ ] **Step 4 — Verify:** 1 success, 1 AlreadyCreated hoặc conflict đã contract hóa; Orders count=1, item sums chính xác, stock giữ nguyên, không unhandled exception bị bỏ qua.
+- [x] **Step 2 — Verify/test first:** Tạo SqlServerOrderCreationTests.cs, reuse SQL fixture; 2 contexts/gate gọi CreateAsync cùng hold. Case Concurrent_create_for_same_hold_creates_one_order; verify unique index + quantity + persisted order-items. Chạy snapshot service regression cùng suite.
+- [x] **Step 4 — Verify:** 1 success, 1 AlreadyCreated hoặc conflict đã contract hóa; Orders count=1, item sums chính xác, stock giữ nguyên, không unhandled exception bị bỏ qua.
 
 ```powershell
 dotnet test Backend/EventGO/EventGO.Tests/EventGO.Tests.csproj --no-restore --filter "FullyQualifiedName~SqlServerOrderCreationTests|FullyQualifiedName~ReservationFlowTests"
 ```
 
-- [ ] **Review/checkpoint:** Kiểm tra AC, output/skip và scope; cập nhật evidence, commit theo quy tắc chung.
+- [x] **Review/checkpoint:** Kiểm tra AC, output/skip và scope; cập nhật evidence, commit theo quy tắc chung.
 Ví dụ assertions của `Concurrent_create_for_same_hold_creates_one_order`:
 
 ```csharp
@@ -434,7 +434,7 @@ dotnet test Backend/EventGO/EventGO.Tests/EventGO.Tests.csproj --no-restore --fi
 **Completion condition:** Expected ở bước Verify đạt bằng chứng thực; AC trong Epic và gates của ticket đều thỏa.
 ## TICKET-014 — My Orders API
 
-Status UNVERIFIED; dependencies: 012/004. Checklist/file map: [EPIC-03](../tracking/EPIC-03.md). Related FR: —.
+Status DONE; dependencies: 012/004. Checklist/file map: [EPIC-03](../tracking/EPIC-03.md). Related FR: —.
 
 ### TASK-014.01 — Chạy My Orders authorization/response regression
 
@@ -769,7 +769,7 @@ dotnet test Backend/EventGO/EventGO.Tests/EventGO.Tests.csproj --no-restore --fi
 **Completion condition:** Expected ở bước Verify đạt bằng chứng thực; AC trong Epic và gates của ticket đều thỏa.
 ## TICKET-023 — Concurrency & Overselling Testing
 
-Status PARTIAL; dependencies: 009/010/011/012/013; Q01/Q02/Q04. Checklist/file map: [EPIC-05](../tracking/EPIC-05.md). Related FR: —.
+Status DONE; dependencies: 009/010/011/012/013; Q01/Q02/Q04. Checklist/file map: [EPIC-05](../tracking/EPIC-05.md). Related FR: —.
 
 ### TASK-023.01 — Bổ sung SQL concurrency matrix và hậu kiểm inventory
 
@@ -779,14 +779,14 @@ Status PARTIAL; dependencies: 009/010/011/012/013; Q01/Q02/Q04. Checklist/file m
 
 **Interfaces:** Consumes current SQL procedures/services và Q02/Q04 outcomes. Candidate race reservation/event-cancel ghi trong events.md: chỉ tái hiện sau Q07/owner test contract, lỗi xác nhận ghi BUG owner.
 
-- [ ] **Step 2 — Verify/test first:** Tạo SqlServerReservationConcurrencyTests; barrier và contexts độc lập, bounded timeout, stable seeds, assert sau các task kết thúc. Cases Many_users_for_limited_stock, Two_users_for_last_ticket, Excess_demand_rolls_back, Reserve_and_release_race, Payment_at_expiry_boundary. Reuse 010/011/012/013 fixtures, không nhân đôi tests đã có.
-- [ ] **Step 4 — Verify:** Every final row: reserved>=0, sold>=0, reserved+sold<=total; sum successful quantities matches stock; no partial claims/duplicate orders. Tại expiry outcomes theo spec; không assert SQLite như SQL proof.
+- [x] **Step 2 — Verify/test first:** Tạo SqlServerReservationConcurrencyTests; barrier và contexts độc lập, bounded timeout, stable seeds, assert sau các task kết thúc. Cases Many_users_for_limited_stock, Two_users_for_last_ticket, Excess_demand_rolls_back, Reserve_and_release_race, Payment_at_expiry_boundary. Reuse 010/011/012/013 fixtures, không nhân đôi tests đã có.
+- [x] **Step 4 — Verify:** Every final row: reserved>=0, sold>=0, reserved+sold<=total; sum successful quantities matches stock; no partial claims/duplicate orders. Tại expiry outcomes theo spec; không assert SQLite như SQL proof.
 
 ```powershell
 dotnet test Backend/EventGO/EventGO.Tests/EventGO.Tests.csproj --no-restore --filter "FullyQualifiedName~SqlServerReservationConcurrencyTests|FullyQualifiedName~SqlServerReservationProcedureTests|FullyQualifiedName~SqlServerTicketAndTokenTests"
 ```
 
-- [ ] **Review/checkpoint:** Kiểm tra AC, output/skip và scope; cập nhật evidence, commit theo quy tắc chung.
+- [x] **Review/checkpoint:** Kiểm tra AC, output/skip và scope; cập nhật evidence, commit theo quy tắc chung.
 Assertions hậu kiểm chung cho mọi inventory row sau matrix (ngoài outcome cụ thể từng case):
 
 ```csharp
@@ -811,14 +811,14 @@ Status PARTIAL; dependencies: 012; Payment/Ticket owners; 021 cho metric. Checkl
 
 **Interfaces:** Consumes existing POST /api/payments/callback và real completion/SQL operations. Không sửa PaymentService/PaymentCompletionService khi phát hiện lỗi ngoài scope.
 
-- [ ] **Step 2 — Verify/test first:** Tạo SqlServerPaymentCallbackTests, seed real SQL order/payment/hold. Gửi sequential replay rồi đồng thời nhiều signed HTTP callback hợp lệ cho cùng transaction; dùng current signing helper chỉ để interoperability, không đổi algorithm. Context riêng/request, start gate; test same/different provider IDs theo contract đã chốt.
-- [ ] **Step 4 — Verify:** 1 paid order/payment result, correct issued count & unique codes, reserved→sold đúng1 lần; no duplicate final state. Concurrent response nào được phép phải theo existing contract hoặc owner-confirmed; không nuốt HTTP500.
+- [x] **Step 2 — Verify/test first:** Tạo SqlServerPaymentCallbackTests, seed real SQL order/payment/hold. Gửi sequential replay rồi đồng thời nhiều signed HTTP callback hợp lệ cho cùng transaction; dùng current signing helper chỉ để interoperability, không đổi algorithm. Context riêng/request, start gate; test same/different provider IDs theo contract đã chốt.
+- [x] **Step 4 — Verify:** 1 paid order/payment result, correct issued count & unique codes, reserved→sold đúng1 lần; no duplicate final state. Concurrent response nào được phép phải theo existing contract hoặc owner-confirmed; không nuốt HTTP500.
 
 ```powershell
 dotnet test Backend/EventGO/EventGO.Tests/EventGO.Tests.csproj --no-restore --filter FullyQualifiedName~SqlServerPaymentCallbackTests
 ```
 
-- [ ] **Review/checkpoint:** Kiểm tra AC, output/skip và scope; cập nhật evidence, commit theo quy tắc chung.
+- [x] **Review/checkpoint:** Kiểm tra AC, output/skip và scope; cập nhật evidence, commit theo quy tắc chung.
 Ví dụ assertions sau nhiều callback cùng payment, fixture duy nhất một order/payment:
 
 ```csharp

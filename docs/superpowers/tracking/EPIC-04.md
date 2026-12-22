@@ -1,10 +1,10 @@
 # EPIC-04 — Checklist
 
-**DRAFT / PAUSED.** Nguồn nghiệp vụ: [Page](https://chatgpt.com/space/page_ef4ec095a67481919a4066d20569bf57). [Audit](AUDIT.md) có file/line, kết quả lệnh và Q01–Q09. [Technical plan](../plans/2026-12-22-eventgo-implementation.md) có bước từng task. Owner: người dùng theo Page; không làm thay module nhóm.
+**APPROVED — execution/checkpoints in [PROGRESS.md](../../../PROGRESS.md).** Nguồn nghiệp vụ: [Page](https://chatgpt.com/space/page_ef4ec095a67481919a4066d20569bf57). [Audit](AUDIT.md) có file/line, kết quả lệnh và Q01–Q09. [Technical plan](../plans/2026-12-22-eventgo-implementation.md) có bước từng task. Owner: người dùng theo Page; không làm thay module nhóm.
 
 ## TICKET-017 — Refund Request
 
-Status: BLOCKED (audit 2026-12-22; chưa hoàn thành)
+Status: BLOCKED (execution; actual evidence and remaining gates in PROGRESS.md)
 Priority: P1
 Dependencies: 012/014/016; Q06
 Related FR: FR41, FR36
@@ -62,11 +62,11 @@ AC có command/pass counts; SQL-required tests thực chạy, không SKIP; regre
 
 ### Commit History
 
-Chưa có commit của kế hoạch này. Sau approval, ghi hash/message/verification cho logical commit. Không commit trực tiếp shared branch; verification không đổi source chỉ cần evidence update.
+Local baseline checkpoint: 32e0d3e; test additions await final regression/review checkpoint. Sau approval, ghi hash/message/verification cho logical commit. Không commit trực tiếp shared branch; verification không đổi source chỉ cần evidence update.
 
 ## TICKET-018 — Refund Approval
 
-Status: BLOCKED (audit 2026-12-22; chưa hoàn thành)
+Status: BLOCKED (execution; actual evidence and remaining gates in PROGRESS.md)
 Priority: P1
 Dependencies: 017; Q06; Ticket/Payment owners
 Related FR: FR41, FR36
@@ -123,11 +123,11 @@ AC có command/pass counts; SQL-required tests thực chạy, không SKIP; regre
 
 ### Commit History
 
-Chưa có commit của kế hoạch này. Sau approval, ghi hash/message/verification cho logical commit. Không commit trực tiếp shared branch; verification không đổi source chỉ cần evidence update.
+Local baseline checkpoint: 32e0d3e; test additions await final regression/review checkpoint. Sau approval, ghi hash/message/verification cho logical commit. Không commit trực tiếp shared branch; verification không đổi source chỉ cần evidence update.
 
 ## TICKET-019 — Event Cancellation Handling
 
-Status: BLOCKED (audit 2026-12-22; chưa hoàn thành)
+Status: BLOCKED (execution; actual evidence and remaining gates in PROGRESS.md)
 Priority: P0
 Dependencies: 017/018; Q07; Event/Ticket/Payment owners
 Related FR: FR21
@@ -182,11 +182,11 @@ AC có command/pass counts; SQL-required tests thực chạy, không SKIP; regre
 
 ### Commit History
 
-Chưa có commit của kế hoạch này. Sau approval, ghi hash/message/verification cho logical commit. Không commit trực tiếp shared branch; verification không đổi source chỉ cần evidence update.
+Local baseline checkpoint: 32e0d3e; test additions await final regression/review checkpoint. Sau approval, ghi hash/message/verification cho logical commit. Không commit trực tiếp shared branch; verification không đổi source chỉ cần evidence update.
 
 ## TICKET-020 — Ticket Sales Statistics API
 
-Status: BLOCKED (audit 2026-12-22; chưa hoàn thành)
+Status: BLOCKED (execution; actual evidence and remaining gates in PROGRESS.md)
 Priority: P1
 Dependencies: 008/012; Q08; refund/cancel metric contract
 Related FR: FR62, FR63
@@ -241,11 +241,11 @@ AC có command/pass counts; SQL-required tests thực chạy, không SKIP; regre
 
 ### Commit History
 
-Chưa có commit của kế hoạch này. Sau approval, ghi hash/message/verification cho logical commit. Không commit trực tiếp shared branch; verification không đổi source chỉ cần evidence update.
+Local baseline checkpoint: 32e0d3e; test additions await final regression/review checkpoint. Sau approval, ghi hash/message/verification cho logical commit. Không commit trực tiếp shared branch; verification không đổi source chỉ cần evidence update.
 
 ## TICKET-021 — Revenue Statistics API
 
-Status: BLOCKED (audit 2026-12-22; chưa hoàn thành)
+Status: BLOCKED (execution; actual evidence and remaining gates in PROGRESS.md)
 Priority: P1
 Dependencies: 016/018/019/020; Q08; Payment contract
 Related FR: FR62, FR63
@@ -299,4 +299,4 @@ AC có command/pass counts; SQL-required tests thực chạy, không SKIP; regre
 
 ### Commit History
 
-Chưa có commit của kế hoạch này. Sau approval, ghi hash/message/verification cho logical commit. Không commit trực tiếp shared branch; verification không đổi source chỉ cần evidence update.
+Local baseline checkpoint: 32e0d3e; test additions await final regression/review checkpoint. Sau approval, ghi hash/message/verification cho logical commit. Không commit trực tiếp shared branch; verification không đổi source chỉ cần evidence update.

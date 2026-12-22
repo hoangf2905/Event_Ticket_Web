@@ -1,6 +1,6 @@
-# EventGO — Roadmap để duyệt
+# EventGO — Roadmap và tiến độ
 
-Nguồn: [Page được giao](https://chatgpt.com/space/page_ef4ec095a67481919a4066d20569bf57). Audit `main@29a00cc`, 2026-12-22. **DRAFT / PAUSED — chưa được triển khai.**
+Nguồn: [Page được giao](https://chatgpt.com/space/page_ef4ec095a67481919a4066d20569bf57). Audit `main@29a00cc`, 2026-12-22. **APPROVED — execution checkpoint; xem [PROGRESS.md](../../../PROGRESS.md).**
 
 ## Kết quả
 
@@ -9,22 +9,22 @@ Nguồn: [Page được giao](https://chatgpt.com/space/page_ef4ec095a67481919a4
 | Epic | 5 |
 | Ticket | 25 |
 | Task sau phân rã | 40 |
-| DONE | 0 |
-| PARTIAL | 6 |
+| DONE | 12 |
+| PARTIAL | 4 |
 | TODO | 0 |
 | BUG | 0 |
 | BLOCKED | 9 |
-| UNVERIFIED | 10 |
+| UNVERIFIED | 0 |
 
-0 DONE không có nghĩa repo chưa làm gì: 10 ticket có implementation/tests nhưng chưa có điều kiện chạy backend/build. 9 BLOCKED gồm cả module chưa có code nhưng không đủ đặc tả để triển khai an toàn. 40 task gồm verification, bù coverage, xác nhận contract và các implementation bị chặn; không phải 40 tính năng mới.
+17/40 task đã có execution evidence, 23 task BLOCKED. Ticket totals: 12 DONE, 4 PARTIAL, 9 BLOCKED; riêng 011 giữ PARTIAL vì Q02 dù các test worker đã hoàn tất. 40 task gồm verification, coverage, contract và implementation; không phải 40 tính năng mới.
 
 | Epic | Ticket | Trạng thái | Số task | Checklist |
 |---|---|---|---:|---|
-| 01 | 001–007 | 7 UNVERIFIED | 7 | [EPIC-01](EPIC-01.md) |
-| 02 | 008–011 | 2 UNVERIFIED, 2 PARTIAL | 6 | [EPIC-02](EPIC-02.md) |
-| 03 | 012–016 | 1 PARTIAL, 1 UNVERIFIED, 3 BLOCKED | 10 | [EPIC-03](EPIC-03.md) |
+| 01 | 001–007 | 7 DONE | 7 | [EPIC-01](EPIC-01.md) |
+| 02 | 008–011 | 2 DONE, 2 PARTIAL | 6 | [EPIC-02](EPIC-02.md) |
+| 03 | 012–016 | 2 DONE, 3 BLOCKED | 10 | [EPIC-03](EPIC-03.md) |
 | 04 | 017–021 | 5 BLOCKED | 10 | [EPIC-04](EPIC-04.md) |
-| 05 | 022–025 | 3 PARTIAL, 1 BLOCKED | 7 | [EPIC-05](EPIC-05.md) |
+| 05 | 022–025 | 1 DONE, 2 PARTIAL, 1 BLOCKED | 7 | [EPIC-05](EPIC-05.md) |
 
 Mốc gốc trong Page: EPIC-01 01/10–18/10; EPIC-02 19/10–05/11; EPIC-03 06/11–23/11; EPIC-04 24/11–11/12; EPIC-05 12/12–31/12. Giữ làm thông tin kế hoạch được giao; audit này không tự đặt lại deadline hay tuyên bố các mốc trước đã hoàn thành.
 
@@ -73,12 +73,12 @@ Khả năng song song ở cấp ticket: 005/006/007 sau 004; 025 sau policy FR03
 
 ## Gates và kế hoạch branch/PR
 
-- Chưa có implementation plan đã duyệt. Các TASK bị Qxx chặn phải dừng tại gate; kế hoạch sẽ được bổ sung signature/schema/test giá trị nghiệp vụ sau khi có spec. Không dùng fixture thay quyết định của nhóm.
+- Implementation plan đã được duyệt; Các TASK bị Qxx chặn phải dừng tại gate; kế hoạch sẽ được bổ sung signature/schema/test giá trị nghiệp vụ sau khi có spec. Không dùng fixture thay quyết định của nhóm.
 - Branch đề xuất (chưa tạo): `codex/eventgo-verification`, `codex/order-cancellation`, `codex/voucher-pricing`, `codex/refund-integration`, `codex/event-statistics`, `codex/purchase-concurrency`, `codex/account-lockout`. Chốt convention/base với nhóm ở Q09 trước khi tạo.
 - Chia logical commit theo task có deliverable độc lập; không commit test-only RED. Có thể gộp verification không đổi code thành evidence update. Mỗi PR tương ứng subsystem sau regression, mặc định draft **chỉ khi user yêu cầu tạo PR**.
 - Quyền local commit chỉ có sau khi duyệt implementation, dùng identity hiện có; không commit trực tiếp main, không push/PR/merge/rebase/delete branch tự động, không deploy.
 - Native execution theo dependency là đề xuất để hạn chế đụng shared files; dùng Superpowers executing-plans sau duyệt. Chưa có task implementation nào được đánh dấu xong.
 
-## Cần duyệt
+## Còn bị chặn
 
-Đọc Q01–Q09 trong AUDIT. Chấp thuận roadmap không tự giải quyết các FR còn thiếu hoặc cấp quyền sửa module của người khác. Có thể duyệt riêng tranche verification 001–014 + 025 readiness trước, giữ các feature có business policy chưa rõ ở BLOCKED.
+User đã duyệt execution toàn kế hoạch; Q01/Q09 đã xử lý bằng branch local và test environment biệt lập. Q02–Q08 chưa có nội dung nghiệp vụ/quyền sửa cụ thể: xem từng task BLOCKED trong PROGRESS.md. Không tự suy ra policy từ approval. Không cần lập kế hoạch lại: tiếp tục đúng task sau khi dependency tương ứng được cung cấp.

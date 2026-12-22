@@ -1,10 +1,10 @@
 # EPIC-03 — Checklist
 
-**DRAFT / PAUSED.** Nguồn nghiệp vụ: [Page](https://chatgpt.com/space/page_ef4ec095a67481919a4066d20569bf57). [Audit](AUDIT.md) có file/line, kết quả lệnh và Q01–Q09. [Technical plan](../plans/2026-12-22-eventgo-implementation.md) có bước từng task. Owner: người dùng theo Page; không làm thay module nhóm.
+**APPROVED — execution/checkpoints in [PROGRESS.md](../../../PROGRESS.md).** Nguồn nghiệp vụ: [Page](https://chatgpt.com/space/page_ef4ec095a67481919a4066d20569bf57). [Audit](AUDIT.md) có file/line, kết quả lệnh và Q01–Q09. [Technical plan](../plans/2026-12-22-eventgo-implementation.md) có bước từng task. Owner: người dùng theo Page; không làm thay module nhóm.
 
 ## TICKET-012 — Create Order
 
-Status: PARTIAL (audit 2026-12-22; chưa hoàn thành)
+Status: DONE (execution; actual evidence and remaining gates in PROGRESS.md)
 Priority: P0
 Dependencies: 009/010/011
 Related FR: —
@@ -23,8 +23,8 @@ Giá server; foreign hold 404; expired/closed không tạo; concurrent cùng hol
 
 ### Implementation Tasks
 
-- [ ] TASK-012.01 — Bổ sung create-order API failure/ownership tests
-- [ ] TASK-012.02 — Bổ sung SQL duplicate create-order race
+- [x] TASK-012.01 — Bổ sung create-order API failure/ownership tests
+- [x] TASK-012.02 — Bổ sung SQL duplicate create-order race
 
 ### Files to Create
 
@@ -59,11 +59,11 @@ AC có command/pass counts; SQL-required tests thực chạy, không SKIP; regre
 
 ### Commit History
 
-Chưa có commit của kế hoạch này. Sau approval, ghi hash/message/verification cho logical commit. Không commit trực tiếp shared branch; verification không đổi source chỉ cần evidence update.
+Local baseline checkpoint: 32e0d3e; test additions await final regression/review checkpoint. Sau approval, ghi hash/message/verification cho logical commit. Không commit trực tiếp shared branch; verification không đổi source chỉ cần evidence update.
 
 ## TICKET-013 — Cancel Order
 
-Status: BLOCKED (audit 2026-12-22; chưa hoàn thành)
+Status: BLOCKED (execution; actual evidence and remaining gates in PROGRESS.md)
 Priority: P0
 Dependencies: 012; Q04; Payment owner
 Related FR: —
@@ -119,11 +119,11 @@ AC có command/pass counts; SQL-required tests thực chạy, không SKIP; regre
 
 ### Commit History
 
-Chưa có commit của kế hoạch này. Sau approval, ghi hash/message/verification cho logical commit. Không commit trực tiếp shared branch; verification không đổi source chỉ cần evidence update.
+Local baseline checkpoint: 32e0d3e; test additions await final regression/review checkpoint. Sau approval, ghi hash/message/verification cho logical commit. Không commit trực tiếp shared branch; verification không đổi source chỉ cần evidence update.
 
 ## TICKET-014 — My Orders API
 
-Status: DONE (execution verification; evidence in PROGRESS.md)
+Status: DONE (execution; actual evidence and remaining gates in PROGRESS.md)
 Priority: P1
 Dependencies: 012/004
 Related FR: —
@@ -178,7 +178,7 @@ Verification checkpoint: xem PROGRESS.md và Git log; baseline.trx OrdersApiTest
 
 ## TICKET-015 — Voucher Management
 
-Status: BLOCKED (audit 2026-12-22; chưa hoàn thành)
+Status: BLOCKED (execution; actual evidence and remaining gates in PROGRESS.md)
 Priority: P1
 Dependencies: 012; Q05; organization authorization
 Related FR: FR24 liên quan 016
@@ -236,11 +236,11 @@ AC có command/pass counts; SQL-required tests thực chạy, không SKIP; regre
 
 ### Commit History
 
-Chưa có commit của kế hoạch này. Sau approval, ghi hash/message/verification cho logical commit. Không commit trực tiếp shared branch; verification không đổi source chỉ cần evidence update.
+Local baseline checkpoint: 32e0d3e; test additions await final regression/review checkpoint. Sau approval, ghi hash/message/verification cho logical commit. Không commit trực tiếp shared branch; verification không đổi source chỉ cần evidence update.
 
 ## TICKET-016 — Voucher Validation & Pricing
 
-Status: BLOCKED (audit 2026-12-22; chưa hoàn thành)
+Status: BLOCKED (execution; actual evidence and remaining gates in PROGRESS.md)
 Priority: P0
 Dependencies: 015/012/013; Q05
 Related FR: FR24
@@ -298,4 +298,4 @@ AC có command/pass counts; SQL-required tests thực chạy, không SKIP; regre
 
 ### Commit History
 
-Chưa có commit của kế hoạch này. Sau approval, ghi hash/message/verification cho logical commit. Không commit trực tiếp shared branch; verification không đổi source chỉ cần evidence update.
+Local baseline checkpoint: 32e0d3e; test additions await final regression/review checkpoint. Sau approval, ghi hash/message/verification cho logical commit. Không commit trực tiếp shared branch; verification không đổi source chỉ cần evidence update.
