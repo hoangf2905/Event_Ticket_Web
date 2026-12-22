@@ -440,3 +440,32 @@ export interface SubmitOrganizerApplicationPayload {
   contactPhone: string;
   description: string;
 }
+
+// ---------- Chatbot AI (FR53, FR54, FR55) ----------
+
+export type ChatRole = "user" | "assistant";
+
+export interface ChatMessageDto {
+  role: ChatRole;
+  content: string;
+}
+
+export interface ChatSuggestedEventDto {
+  id: string;
+  title: string;
+  slug: string;
+  startsAt: string;
+  city: string;
+  venueName: string;
+  minPrice: number | null;
+}
+
+export interface ChatRequest {
+  message: string;
+  history?: ChatMessageDto[];
+}
+
+export interface ChatResponse {
+  reply: string;
+  suggestedEvents: ChatSuggestedEventDto[];
+}
