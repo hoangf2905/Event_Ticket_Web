@@ -41,6 +41,9 @@ public class EventGoDbContext
 
     public DbSet<OrderItem> OrderItems => Set<OrderItem>();
 
+    public DbSet<OrderStatusHistory> OrderStatusHistories
+        => Set<OrderStatusHistory>();
+
     public DbSet<Reservation> Reservations => Set<Reservation>();
 
     public DbSet<ReservationItem> ReservationItems
@@ -68,6 +71,15 @@ public class EventGoDbContext
 
     public DbSet<EmailOutboxMessage> EmailOutboxMessages
         => Set<EmailOutboxMessage>();
+
+    /// <summary>
+    /// Gắn ở đây thay vì lúc đăng ký DI để mọi cách tạo context (app, test,
+    /// migration) đều ghi lịch sử trạng thái đơn.
+    /// </summary>
+    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+    {
+        optionsBuilder.AddInterceptors(OrderStatusHistoryInterceptor.Instance);
+    }
 
     protected override void OnModelCreating(ModelBuilder builder)
     {

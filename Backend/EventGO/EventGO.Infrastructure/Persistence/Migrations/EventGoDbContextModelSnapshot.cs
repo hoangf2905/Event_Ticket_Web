@@ -649,6 +649,36 @@ namespace EventGO.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("EventGO.Domain.Entities.OrderStatusHistory", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("ChangedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int?>("FromStatus")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("ToStatus")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrderId", "ChangedAt");
+
+                    b.ToTable("OrderStatusHistories", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_OrderStatusHistories_FromStatus", "[FromStatus] IS NULL OR [FromStatus] IN (0, 1, 2, 3, 4)");
+
+                            t.HasCheckConstraint("CK_OrderStatusHistories_ToStatus", "[ToStatus] IN (0, 1, 2, 3, 4)");
+                        });
+                });
+
             modelBuilder.Entity("EventGO.Domain.Entities.Organization", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1643,6 +1673,15 @@ namespace EventGO.Infrastructure.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("Order");
+                });
+
+            modelBuilder.Entity("EventGO.Domain.Entities.OrderStatusHistory", b =>
+                {
+                    b.HasOne("EventGO.Domain.Entities.Order", null)
+                        .WithMany()
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("EventGO.Domain.Entities.Organization", b =>
