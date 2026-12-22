@@ -19,3 +19,6 @@ Desktop.ini
 # Root-only AI agent instructions and one-off prompts
 /RULES_CODEX.md
 
+# Local execution ledger; keep on disk, do not publish
+/PROGRESS.md
+
