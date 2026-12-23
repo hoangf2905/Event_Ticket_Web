@@ -52,9 +52,37 @@ public class AuthController : ControllerBase
             });
         }
 
+        var confirmationRequired = result.Value!.EmailConfirmationRequired;
         return StatusCode(StatusCodes.Status201Created, new
         {
-            message = "Đăng ký thành công. Bạn có thể đăng nhập."
+            message = confirmationRequired
+                ? "Đăng ký thành công. Vui lòng mở email và bấm liên kết xác nhận để kích hoạt tài khoản."
+                : "Đăng ký thành công. Bạn có thể đăng nhập.",
+            emailConfirmationRequired = confirmationRequired
+        });
+    }
+
+    /// <summary>FR07, UC01 luồng 6A: xác nhận email bằng token trong liên kết.</summary>
+    [AllowAnonymous]
+    [EnableRateLimiting("auth")]
+    [HttpPost("confirm-email")]
+    public async Task<IActionResult> ConfirmEmail(
+        [FromBody] ConfirmEmailRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await _authService.ConfirmEmailAsync(request, cancellationToken);
+        if (!result.Succeeded)
+        {
+            return BadRequest(new
+            {
+                error = new { code = result.ErrorCode },
+                message = result.Errors.FirstOrDefault()
+            });
+        }
+
+        return Ok(new
+        {
+            message = "Xác nhận email thành công. Bạn có thể đăng nhập."
         });
     }
 

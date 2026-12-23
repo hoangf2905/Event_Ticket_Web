@@ -478,12 +478,20 @@ public sealed class AuthenticationApiTests : IAsyncLifetime
         $"{prefix}-{Guid.NewGuid():N}@example.com";
 }
 
-internal sealed class AuthApiFactory(string? sqlServerConnection = null) : WebApplicationFactory<Program>
+/// <param name="emailConfirmation">
+/// Bật xác nhận email khi đăng ký (FR07): cấu hình SMTP giả và ConfirmUrl. Mặc
+/// định tắt vì không có SMTP, nên tài khoản mới đăng nhập được ngay như trước.
+/// </param>
+internal sealed class AuthApiFactory(
+    string? sqlServerConnection = null,
+    bool emailConfirmation = false) : WebApplicationFactory<Program>
 {
     private readonly SqliteConnection _connection =
         new("Data Source=:memory:");
 
     public CapturingPasswordResetEmailSender EmailSender { get; } = new();
+
+    public CapturingEmailConfirmationSender ConfirmationSender { get; } = new();
 
     public CapturingOrganizerApplicationNotifier OrganizerApplicationNotifier { get; } = new();
 
@@ -515,6 +523,12 @@ internal sealed class AuthApiFactory(string? sqlServerConnection = null) : WebAp
         builder.UseSetting("TicketQr:SigningKey", TestTicketQr.SigningKey);
         // Test tự gọi EmailOutboxProcessor, không để worker nền chạy song song.
         builder.UseSetting("EmailOutbox:PollInterval", "00:00:00");
+        if (emailConfirmation)
+        {
+            builder.UseSetting("PasswordResetEmail:Host", "smtp.eventgo.test");
+            builder.UseSetting("PasswordResetEmail:FromAddress", "no-reply@eventgo.test");
+            builder.UseSetting("EmailConfirmation:ConfirmUrl", "https://eventgo.test/confirm-email");
+        }
 
         builder.ConfigureServices(services =>
         {
@@ -543,6 +557,11 @@ internal sealed class AuthApiFactory(string? sqlServerConnection = null) : WebAp
             // token; bản thật đẩy vào hàng đợi và tác vụ nền xử lý.
             services.RemoveAll<IPasswordResetRequestQueue>();
             services.AddSingleton<IPasswordResetRequestQueue, InlinePasswordResetRequestQueue>();
+
+            services.RemoveAll<IEmailConfirmationSender>();
+            services.AddSingleton<IEmailConfirmationSender>(ConfirmationSender);
+            services.RemoveAll<IEmailConfirmationRequestQueue>();
+            services.AddSingleton<IEmailConfirmationRequestQueue, InlineEmailConfirmationRequestQueue>();
 
             services.RemoveAll<IOrganizerApplicationNotifier>();
             services.AddSingleton<IOrganizerApplicationNotifier>(OrganizerApplicationNotifier);
@@ -739,6 +758,41 @@ internal sealed class CapturingPasswordResetEmailSender
         _tokens.TryGetValue(email, out token!);
 
     public void Clear() => _tokens.Clear();
+}
+
+internal sealed class CapturingEmailConfirmationSender : IEmailConfirmationSender
+{
+    private readonly ConcurrentDictionary<string, string> _tokens =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    public Task SendAsync(
+        string recipientEmail,
+        string token,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        _tokens[recipientEmail] = token;
+        return Task.CompletedTask;
+    }
+
+    public bool TryGetToken(string email, out string token) =>
+        _tokens.TryGetValue(email, out token!);
+
+    public void Clear() => _tokens.Clear();
+}
+
+internal sealed class InlineEmailConfirmationRequestQueue(IServiceScopeFactory scopes)
+    : IEmailConfirmationRequestQueue
+{
+    public bool TryEnqueue(string email)
+    {
+        using var scope = scopes.CreateScope();
+        scope.ServiceProvider.GetRequiredService<EmailConfirmationService>()
+            .ProcessRequestAsync(email, CancellationToken.None)
+            .GetAwaiter()
+            .GetResult();
+        return true;
+    }
 }
 
 internal sealed class InlinePasswordResetRequestQueue(IServiceScopeFactory scopes)

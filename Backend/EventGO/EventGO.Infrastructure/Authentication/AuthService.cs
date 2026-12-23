@@ -18,6 +18,8 @@ public sealed class AuthService : IAuthService
     private readonly PasswordResetService _passwordReset;
     private readonly ILogger<AuthService> _logger;
     private readonly RefreshTokenService _refreshTokens;
+    private readonly EmailConfirmationService _emailConfirmation;
+    private readonly IEmailConfirmationRequestQueue _emailConfirmationQueue;
 
     public AuthService(
         UserManager<ApplicationUser> userManager,
@@ -26,7 +28,9 @@ public sealed class AuthService : IAuthService
         IPasswordResetRequestQueue passwordResetQueue,
         PasswordResetService passwordReset,
         ILogger<AuthService> logger,
-        RefreshTokenService refreshTokens)
+        RefreshTokenService refreshTokens,
+        EmailConfirmationService emailConfirmation,
+        IEmailConfirmationRequestQueue emailConfirmationQueue)
     {
         _userManager = userManager;
         _signInManager = signInManager;
@@ -35,9 +39,11 @@ public sealed class AuthService : IAuthService
         _passwordReset = passwordReset;
         _logger = logger;
         _refreshTokens = refreshTokens;
+        _emailConfirmation = emailConfirmation;
+        _emailConfirmationQueue = emailConfirmationQueue;
     }
 
-    public async Task<AuthOperationResult> RegisterAsync(
+    public async Task<AuthOperationResult<RegistrationResult>> RegisterAsync(
         RegisterRequest request,
         CancellationToken cancellationToken = default)
     {
@@ -46,28 +52,32 @@ public sealed class AuthService : IAuthService
 
         if (fullName.Length < 2)
         {
-            return AuthOperationResult.Failure(
+            return AuthOperationResult<RegistrationResult>.Failure(
                 "Họ tên phải có ít nhất 2 ký tự.");
         }
 
         if (request.Password != request.ConfirmPassword)
         {
-            return AuthOperationResult.Failure(
+            return AuthOperationResult<RegistrationResult>.Failure(
                 "Mật khẩu xác nhận không khớp.");
         }
 
         if (await _userManager.FindByEmailAsync(email) is not null)
         {
-            return AuthOperationResult.Failure(
+            return AuthOperationResult<RegistrationResult>.Failure(
                 "Không thể đăng ký với thông tin đã cung cấp.");
         }
 
+        // FR07: khi bắt xác nhận, tài khoản chỉ đăng nhập được sau khi bấm link
+        // trong email. Không bắt thì coi như đã xác nhận.
+        var confirmationRequired = _emailConfirmation.IsRequired;
         var user = new ApplicationUser
         {
             UserName = email,
             Email = email,
             FullName = fullName,
-            IsActive = true
+            IsActive = true,
+            EmailConfirmed = !confirmationRequired
         };
 
         await using var transaction =
@@ -82,7 +92,8 @@ public sealed class AuthService : IAuthService
             if (!createResult.Succeeded)
             {
                 await transaction.RollbackAsync(cancellationToken);
-                return FailureFromIdentity(createResult);
+                return AuthOperationResult<RegistrationResult>.Failure(
+                    createResult.Errors.Select(error => error.Description).ToArray());
             }
 
             var roleResult = await _userManager.AddToRoleAsync(
@@ -99,16 +110,30 @@ public sealed class AuthService : IAuthService
             }
 
             await transaction.CommitAsync(cancellationToken);
-            return AuthOperationResult.Success();
         }
         catch (DbUpdateException exception)
             when (IsUniqueConstraintViolation(exception))
         {
             await transaction.RollbackAsync(cancellationToken);
-            return AuthOperationResult.Failure(
+            return AuthOperationResult<RegistrationResult>.Failure(
                 "Không thể đăng ký với thông tin đã cung cấp.");
         }
+
+        if (confirmationRequired)
+        {
+            // Gửi link ở tác vụ nền: SMTP chậm không làm chậm đăng ký. Hàng đợi
+            // đầy thì người dùng bấm "Gửi lại" ở trang đăng ký hoặc đăng nhập.
+            _emailConfirmationQueue.TryEnqueue(email);
+        }
+
+        return AuthOperationResult<RegistrationResult>.Success(
+            new RegistrationResult(confirmationRequired));
     }
+
+    public Task<AuthOperationResult> ConfirmEmailAsync(
+        ConfirmEmailRequest request,
+        CancellationToken cancellationToken = default) =>
+        _emailConfirmation.ConfirmAsync(request.Token, cancellationToken);
 
     public async Task<AuthResponse?> LoginAsync(
         LoginRequest request,

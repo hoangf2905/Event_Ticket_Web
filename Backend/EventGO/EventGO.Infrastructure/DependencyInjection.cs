@@ -218,6 +218,20 @@ public static class DependencyInjection
         services.AddSingleton<IPasswordResetRequestQueue>(provider =>
             provider.GetRequiredService<ChannelPasswordResetRequestQueue>());
         services.AddHostedService<PasswordResetRequestWorker>();
+        services.AddOptions<EmailConfirmationOptions>()
+            .Bind(configuration.GetSection(EmailConfirmationOptions.SectionName))
+            .Validate<IHostEnvironment>(
+                (options, environment) => PasswordResetEmailOptions.IsAllowedResetUrl(
+                    options.ConfirmUrl,
+                    environment.IsDevelopment()),
+                "EmailConfirmation:ConfirmUrl phải là URL HTTPS (http chỉ dùng khi Development).")
+            .ValidateOnStart();
+        services.AddScoped<IEmailConfirmationSender, SmtpEmailConfirmationSender>();
+        services.AddScoped<EmailConfirmationService>();
+        services.AddSingleton<ChannelEmailConfirmationRequestQueue>();
+        services.AddSingleton<IEmailConfirmationRequestQueue>(provider =>
+            provider.GetRequiredService<ChannelEmailConfirmationRequestQueue>());
+        services.AddHostedService<EmailConfirmationRequestWorker>();
         services.AddHttpContextAccessor();
         services.AddScoped<IAdminAuditLogger, AdminAuditLogger>();
         services.AddScoped<IAdminAuditLogQueryService, AdminAuditLogQueryService>();
