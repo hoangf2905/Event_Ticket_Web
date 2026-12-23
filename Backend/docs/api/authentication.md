@@ -282,6 +282,83 @@ continue to work; existing clients can ignore the additive login fields.
 Use HTTPS and store credentials securely. Tokens and Authorization headers must
 not be logged. Token-table retention/cleanup remains an operational follow-up.
 
+## Google and Facebook sign-in
+
+Customers can register or sign in with a real Google or Facebook account. Both
+use the OAuth authorization-code redirect flow: the browser leaves for the
+provider's own login page, returns to the frontend at
+`/auth/callback/{provider}`, and the frontend sends the one-time `code` to the
+backend. The backend exchanges the code with the client secret, reads the
+provider's user, and issues a normal EventGO session (same body as
+`POST /api/auth/login`). No provider SDK runs in the browser.
+
+### `GET /api/auth/external/providers`
+
+Anonymous. Returns only the configured providers. An empty array means the
+frontend hides the buttons.
+
+```json
+[
+  { "provider": "google", "authorizationUrl": "https://accounts.google.com/o/oauth2/v2/auth?client_id=...&redirect_uri=...&response_type=code&scope=openid%20email%20profile&prompt=select_account" },
+  { "provider": "facebook", "authorizationUrl": "https://www.facebook.com/v23.0/dialog/oauth?client_id=...&redirect_uri=...&response_type=code&scope=email" }
+]
+```
+
+The URL has no `state`. The frontend generates a random `state`, stores it in
+`sessionStorage`, appends it, and checks it once on return (CSRF protection).
+
+### `POST /api/auth/external/{provider}`
+
+Anonymous, `auth` rate limit. `provider` is `google` or `facebook`.
+
+```json
+{ "code": "code returned by the provider" }
+```
+
+Success: `200` with `AuthResponse`. Account rules:
+
+| Situation | Result |
+|---|---|
+| Provider account already linked | Signs in to that account (even if the provider email changed). |
+| Email has no EventGO account | Creates a Customer account: email confirmed, no password, linked to the provider. |
+| Email exists, provider is Google with a verified email | Links Google to that account and signs in. If the account had never confirmed its email, its password is removed first, so whoever registered the address with a password cannot keep access. |
+| Email exists, account is PlatformAdmin, CheckInStaff or still on a temporary password | `409 EXTERNAL_ACCOUNT_EXISTS` (never auto-linked). |
+| Email exists, provider is Facebook | `409 EXTERNAL_ACCOUNT_EXISTS`: sign in with the password instead. |
+| No email (Facebook account registered by phone) or Google email not verified | `400 EXTERNAL_EMAIL_MISSING`. |
+| Code rejected by the provider, network failure, inactive or locked account | `400 EXTERNAL_LOGIN_FAILED`. |
+| Unknown or unconfigured provider | `404 EXTERNAL_PROVIDER_UNAVAILABLE`. |
+
+Error bodies follow `{ "error": { "code": "..." }, "message": "..." }`.
+Links are stored in the Identity table `AspNetUserLogins` (`LoginProvider` is
+`Google` or `Facebook`), so no migration is needed. Codes, tokens and secrets are
+never logged.
+
+### Configuration
+
+Put the secrets in user-secrets or environment variables, never in the repo.
+
+| Key | Meaning |
+|---|---|
+| `ExternalLogin:RedirectBaseUrl` | Frontend callback base, e.g. `http://localhost:5173/auth/callback`. The backend appends `/google` or `/facebook`. Must be HTTPS outside Development. |
+| `ExternalLogin:Google:ClientId`, `ExternalLogin:Google:ClientSecret` | Google OAuth client (type "Web application"). |
+| `ExternalLogin:Facebook:AppId`, `ExternalLogin:Facebook:AppSecret` | Meta app with the Facebook Login product. |
+| `ExternalLogin:Facebook:GraphApiVersion` | Default `v23.0`. |
+
+A provider is enabled only when its id, its secret and `RedirectBaseUrl` are
+all set.
+
+Provider setup for local development:
+
+- **Google** (Google Cloud Console → APIs & Services → Credentials): create an
+  OAuth client ID of type *Web application*. Add the authorized redirect URI
+  `http://localhost:5173/auth/callback/google`. While the consent screen is in
+  *Testing*, add the accounts that may sign in as test users.
+- **Facebook** (Meta for Developers → Create app → add *Facebook Login*): under
+  Facebook Login → Settings, add the valid OAuth redirect URI
+  `http://localhost:5173/auth/callback/facebook`. Request the `email`
+  permission. While the app is in *Development* mode, only app admins,
+  developers and testers can sign in.
+
 ## Platform Admin endpoints
 
 Base route: `/api/platform-admin/users`. These endpoints require the
