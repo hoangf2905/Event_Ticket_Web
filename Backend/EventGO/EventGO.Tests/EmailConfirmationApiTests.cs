@@ -231,6 +231,28 @@ public sealed class EmailConfirmationApiTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, login.StatusCode);
     }
 
+    [Fact]
+    public async Task Turning_confirmation_off_lets_pending_accounts_login()
+    {
+        await using var factory = new AuthApiFactory();
+        using var client = factory.CreateClient();
+        await factory.InitializeDatabaseAsync();
+        var email = UniqueEmail("pending-off");
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            // Đăng ký khi còn bật xác nhận, chưa kịp bấm link.
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var user = new ApplicationUser { Email = email, UserName = email, FullName = "Chờ Xác Nhận" };
+            Assert.True((await users.CreateAsync(user, Password)).Succeeded);
+            Assert.True((await users.AddToRoleAsync(user, "Customer")).Succeeded);
+            Assert.False(user.EmailConfirmed);
+        }
+
+        var login = await client.PostAsJsonAsync("/api/auth/login", new { email, password = Password });
+
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+    }
+
     private Task<HttpResponseMessage> LoginAsync(string email, string password) =>
         _client.PostAsJsonAsync("/api/auth/login", new { email, password });
 

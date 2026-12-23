@@ -110,8 +110,9 @@ EmailConfirmation__MaxTokensPerHour=5
 
 Confirmation is required only when `Enabled` is true **and** email can be sent:
 the `PasswordResetEmail` SMTP settings and `ConfirmUrl` are configured.
-Otherwise new accounts are created already confirmed and the worker logs a
-Warning at startup, so a machine without SMTP can still register users.
+Otherwise new accounts are created already confirmed, accounts still waiting
+for confirmation can sign in, and the worker logs a Warning at startup, so a
+machine without SMTP can still register users.
 `ConfirmUrl` follows the `ResetUrl` rule: `https`, plain `http` only in
 Development.
 

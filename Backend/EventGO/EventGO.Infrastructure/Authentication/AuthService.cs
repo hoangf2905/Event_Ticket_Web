@@ -160,8 +160,9 @@ public sealed class AuthService : IAuthService
         }
 
         // FR07: chỉ báo chưa xác nhận khi mật khẩu đúng, nên người không biết mật
-        // khẩu không dò được trạng thái tài khoản.
-        if (!user.EmailConfirmed)
+        // khẩu không dò được trạng thái tài khoản. Tắt xác nhận trong cấu hình
+        // thì tài khoản đang chờ cũng đăng nhập được.
+        if (_emailConfirmation.IsRequired && !user.EmailConfirmed)
         {
             return new LoginResult(null, LoginResult.EmailNotConfirmedCode);
         }
