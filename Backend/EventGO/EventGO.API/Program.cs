@@ -9,6 +9,7 @@ using EventGO.API.Logging;
 using EventGO.Application.Authentication;
 using EventGO.Application.Chat;
 using EventGO.Infrastructure;
+using EventGO.Infrastructure.Authentication;
 using EventGO.Infrastructure.Chat;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authorization.Policy;
@@ -93,6 +94,9 @@ builder.Services.AddHttpClient<IChatService, GeminiChatService>((sp, client) =>
         : 15;
     client.Timeout = TimeSpan.FromSeconds(timeoutSeconds);
 });
+// Đổi code đăng nhập Google/Facebook (ExternalLoginService).
+builder.Services.AddHttpClient<ExternalIdentityClient>(client =>
+    client.Timeout = TimeSpan.FromSeconds(15));
 // Lỗi chưa bắt trả 500 dạng ProblemDetails (UseExceptionHandler bên dưới).
 builder.Services.AddProblemDetails();
 

@@ -484,7 +484,8 @@ public sealed class AuthenticationApiTests : IAsyncLifetime
 /// </param>
 internal sealed class AuthApiFactory(
     string? sqlServerConnection = null,
-    bool emailConfirmation = false) : WebApplicationFactory<Program>
+    bool emailConfirmation = false,
+    bool externalLogin = false) : WebApplicationFactory<Program>
 {
     private readonly SqliteConnection _connection =
         new("Data Source=:memory:");
@@ -504,6 +505,9 @@ internal sealed class AuthApiFactory(
     public FakeEmailTransport EmailTransport { get; } = new();
 
     public CapturingEventStaffNotifier EventStaffNotifier { get; } = new();
+
+    /// <summary>Giả lập Google/Facebook khi bật <c>externalLogin</c>.</summary>
+    public FakeExternalProviderHandler ExternalProviders { get; } = new();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -528,6 +532,14 @@ internal sealed class AuthApiFactory(
             builder.UseSetting("PasswordResetEmail:Host", "smtp.eventgo.test");
             builder.UseSetting("PasswordResetEmail:FromAddress", "no-reply@eventgo.test");
             builder.UseSetting("EmailConfirmation:ConfirmUrl", "https://eventgo.test/confirm-email");
+        }
+        if (externalLogin)
+        {
+            builder.UseSetting("ExternalLogin:RedirectBaseUrl", "https://eventgo.test/auth/callback");
+            builder.UseSetting("ExternalLogin:Google:ClientId", FakeExternalProviderHandler.GoogleClientId);
+            builder.UseSetting("ExternalLogin:Google:ClientSecret", FakeExternalProviderHandler.GoogleSecret);
+            builder.UseSetting("ExternalLogin:Facebook:AppId", FakeExternalProviderHandler.FacebookAppId);
+            builder.UseSetting("ExternalLogin:Facebook:AppSecret", FakeExternalProviderHandler.FacebookSecret);
         }
 
         builder.ConfigureServices(services =>
@@ -571,6 +583,10 @@ internal sealed class AuthApiFactory(
 
             services.RemoveAll<IEventStaffNotifier>();
             services.AddSingleton<IEventStaffNotifier>(EventStaffNotifier);
+
+            // Không gọi Google/Facebook thật.
+            services.AddHttpClient<ExternalIdentityClient>()
+                .ConfigurePrimaryHttpMessageHandler(() => ExternalProviders);
         });
     }
 
