@@ -22,10 +22,18 @@ account is inactive, locked, missing, or its `SecurityStamp` no longer matches.
 
 Creates an active Identity account and atomically assigns the `Customer`
 system role. Identity normalizes the email, hashes the password, and enforces
-the configured password policy. The API does not require email confirmation.
+the configured password policy.
 
-Success: `201 Created`. Duplicate and invalid requests return `400` without
-confirming that a particular email already exists.
+Success: `201 Created` with `{ "message", "emailConfirmationRequired": true|false }`.
+Duplicate and invalid requests return `400` without confirming that a
+particular email already exists.
+
+When email confirmation is required (see [Email confirmation](#email-confirmation-fr07-uc01-6a)),
+the account is created with `EmailConfirmed = false` and a confirmation link is
+emailed; the user signs in only after opening it. Registering again with the
+email of an unconfirmed account is refused until its link has expired
+(`TokenLifetime`, 24 h); after that the old account is deleted and replaced.
+Confirmed accounts are never replaced.
 
 ### `POST /api/auth/login`
 
@@ -41,6 +49,71 @@ Success: `200 OK` with `accessToken`, `tokenType`, `expiresAt`, `user`,
 The JWT contains `sub`, `jti`, `iat`, email, system role claims, and a
 `security_stamp` claim. Wrong credentials, unknown users, inactive users, and
 locked users all receive the same `401 Unauthorized` response.
+
+A correct password on an account whose email is not confirmed returns
+`403 { "error": { "code": "EMAIL_NOT_CONFIRMED" }, "message" }`. The check runs
+only after the password matched, so it reveals nothing to someone who does not
+know the password. The login page then offers "Gửi lại email xác nhận".
+
+## Email confirmation (FR07, UC01 6A)
+
+Built like the forgot-password flow below:
+
+- **Token.** 32 random bytes from a CSPRNG, Base64Url (43 chars), stored only as
+  a SHA-256 hash in `EmailConfirmationTokens`, valid for `TokenLifetime`
+  (24 h), single use. Issuing a new link invalidates the user's earlier ones.
+- **Sending.** Registration and resend only put the email on an in-memory queue
+  (`ChannelEmailConfirmationRequestQueue`); `EmailConfirmationRequestWorker`
+  creates the token and sends `{EmailConfirmation:ConfirmUrl}?token=…` straight
+  over SMTP (not through `EmailOutbox`, so the link is never stored). At most
+  one link per `ResendCooldown` (60 s) and `MaxTokensPerHour` (5) per account.
+  A restart loses queued requests; the user clicks "Gửi lại".
+- **Other ways to a confirmed email.** Resetting the password through the
+  emailed link also confirms the email (the user proved they own the mailbox).
+  Accounts created by a Platform Admin are confirmed. Migration
+  `AddEmailConfirmationTokens` marks every account that existed before it as
+  confirmed.
+
+### `POST /api/auth/confirm-email`
+
+```json
+{ "token": "token-from-the-email-link" }
+```
+
+Success: `200 { "message" }`, and the account can sign in. A wrong, expired,
+used or superseded token, or an inactive account:
+`400 { "error": { "code": "CONFIRM_TOKEN_INVALID" }, "message" }`. The token is
+claimed atomically, so two clicks at once succeed only once.
+
+The `/confirm-email` page reads the token once, removes it from the address
+bar and sets `<meta name="referrer" content="no-referrer">`, like
+`/reset-password`.
+
+### `POST /api/auth/resend-confirmation`
+
+```json
+{ "email": "user@example.com" }
+```
+
+Always `202 Accepted` with the same message. A link is sent only when the email
+belongs to an active, unconfirmed account and the limits above allow it.
+
+### Turning it on and off
+
+```text
+EmailConfirmation__Enabled=true                # default true
+EmailConfirmation__ConfirmUrl=https://eventgo.example/confirm-email
+EmailConfirmation__TokenLifetime=1.00:00:00
+EmailConfirmation__ResendCooldown=00:01:00
+EmailConfirmation__MaxTokensPerHour=5
+```
+
+Confirmation is required only when `Enabled` is true **and** email can be sent:
+the `PasswordResetEmail` SMTP settings and `ConfirmUrl` are configured.
+Otherwise new accounts are created already confirmed and the worker logs a
+Warning at startup, so a machine without SMTP can still register users.
+`ConfirmUrl` follows the `ResetUrl` rule: `https`, plain `http` only in
+Development.
 
 ### `POST /api/auth/forgot-password`
 
