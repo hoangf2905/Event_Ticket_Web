@@ -12,8 +12,12 @@ public interface IAuthService
         ConfirmEmailRequest request,
         CancellationToken cancellationToken = default);
 
-    Task<AuthResponse?> LoginAsync(
+    Task<LoginResult> LoginAsync(
         LoginRequest request,
+        CancellationToken cancellationToken = default);
+
+    Task ResendConfirmationAsync(
+        ResendConfirmationRequest request,
         CancellationToken cancellationToken = default);
 
     Task<UserResponse?> GetCurrentUserAsync(

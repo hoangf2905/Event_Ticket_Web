@@ -62,6 +62,26 @@ public class AuthController : ControllerBase
         });
     }
 
+    /// <summary>
+    /// Gửi lại liên kết xác nhận email. Luôn 202 với cùng một câu để không lộ
+    /// email nào đã có tài khoản.
+    /// </summary>
+    [AllowAnonymous]
+    [EnableRateLimiting("auth")]
+    [HttpPost("resend-confirmation")]
+    public async Task<IActionResult> ResendConfirmation(
+        [FromBody] ResendConfirmationRequest request,
+        CancellationToken cancellationToken)
+    {
+        await _authService.ResendConfirmationAsync(request, cancellationToken);
+
+        return Accepted(new
+        {
+            message =
+                "Nếu email này đang chờ xác nhận, liên kết xác nhận mới sẽ được gửi."
+        });
+    }
+
     /// <summary>FR07, UC01 luồng 6A: xác nhận email bằng token trong liên kết.</summary>
     [AllowAnonymous]
     [EnableRateLimiting("auth")]
@@ -94,11 +114,22 @@ public class AuthController : ControllerBase
         [FromBody] LoginRequest request,
         CancellationToken cancellationToken)
     {
-        var response = await _authService.LoginAsync(
+        var result = await _authService.LoginAsync(
             request,
             cancellationToken);
 
-        if (response is null)
+        if (result.ErrorCode == LoginResult.EmailNotConfirmedCode)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new
+            {
+                error = new { code = result.ErrorCode },
+                message =
+                    "Email chưa được xác nhận. Vui lòng mở email và bấm liên kết xác nhận, " +
+                    "hoặc gửi lại liên kết."
+            });
+        }
+
+        if (result.Response is not { } response)
         {
             return Unauthorized(new
             {

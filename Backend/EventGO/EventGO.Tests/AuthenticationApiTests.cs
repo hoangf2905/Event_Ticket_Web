@@ -610,7 +610,9 @@ internal sealed class AuthApiFactory(
             Email = email,
             UserName = email,
             FullName = "Authentication Test",
-            IsActive = isActive
+            IsActive = isActive,
+            // Như tài khoản có sẵn trước FR07 (migration đánh dấu đã xác nhận).
+            EmailConfirmed = true
         };
         var create = await userManager.CreateAsync(user, password);
         Assert.True(create.Succeeded);

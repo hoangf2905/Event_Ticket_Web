@@ -182,7 +182,8 @@ public sealed class PasswordResetService
         user.PasswordHash = _userManager.PasswordHasher.HashPassword(user, request.NewPassword);
         // Đã tự chọn mật khẩu mới: không còn mật khẩu tạm (UC01 6C).
         user.MustChangePassword = false;
-        // Đã chứng minh sở hữu email: mở khóa đăng nhập.
+        // Đã chứng minh sở hữu email: mở khóa đăng nhập và coi email đã xác nhận (FR07).
+        user.EmailConfirmed = true;
         user.AccessFailedCount = 0;
         user.LockoutEnd = null;
         // Đổi SecurityStamp: access token cũ bị từ chối; lưu cả các thay đổi trên.

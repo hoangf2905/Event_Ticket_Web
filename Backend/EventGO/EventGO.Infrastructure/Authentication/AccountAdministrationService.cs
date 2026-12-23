@@ -199,7 +199,9 @@ public sealed class AccountAdministrationService
             FullName = request.FullName.Trim(),
             PhoneNumber = request.PhoneNumber.Trim(),
             IsActive = true,
-            MustChangePassword = true
+            MustChangePassword = true,
+            // Admin cấp tài khoản cho người đã biết: không cần xác nhận email (FR07).
+            EmailConfirmed = true
         };
 
         try

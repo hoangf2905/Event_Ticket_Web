@@ -85,6 +85,158 @@ public sealed class EmailConfirmationApiTests : IAsyncLifetime
         Assert.False((await FindUserAsync(email)).EmailConfirmed);
     }
 
+    [Fact]
+    public async Task Login_before_confirmation_is_403_only_with_correct_password()
+    {
+        var email = UniqueEmail("login");
+        var token = await RegisterAndGetTokenAsync(email);
+
+        var wrongPassword = await LoginAsync(email, "Wrong!Pass123");
+        Assert.Equal(HttpStatusCode.Unauthorized, wrongPassword.StatusCode);
+
+        var unconfirmed = await LoginAsync(email, Password);
+        Assert.Equal(HttpStatusCode.Forbidden, unconfirmed.StatusCode);
+        var body = await unconfirmed.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("EMAIL_NOT_CONFIRMED", body.GetProperty("error").GetProperty("code").GetString());
+        Assert.False(body.TryGetProperty("accessToken", out _));
+
+        Assert.Equal(HttpStatusCode.OK, (await ConfirmAsync(token)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await LoginAsync(email, Password)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Resend_is_uniform_respects_cooldown_and_invalidates_old_link()
+    {
+        var pending = UniqueEmail("pending");
+        var first = await RegisterAndGetTokenAsync(pending);
+        var confirmed = UniqueEmail("confirmed");
+        Assert.Equal(HttpStatusCode.OK, (await ConfirmAsync(await RegisterAndGetTokenAsync(confirmed))).StatusCode);
+        _factory.ConfirmationSender.Clear();
+
+        var withinCooldown = await ResendAsync(pending);
+        var alreadyConfirmed = await ResendAsync(confirmed);
+        var missing = await ResendAsync(UniqueEmail("missing"));
+
+        Assert.Equal(HttpStatusCode.Accepted, withinCooldown.StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, alreadyConfirmed.StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, missing.StatusCode);
+        var body = await withinCooldown.Content.ReadAsStringAsync();
+        Assert.Equal(body, await alreadyConfirmed.Content.ReadAsStringAsync());
+        Assert.Equal(body, await missing.Content.ReadAsStringAsync());
+        Assert.False(_factory.ConfirmationSender.TryGetToken(pending, out _));
+        Assert.False(_factory.ConfirmationSender.TryGetToken(confirmed, out _));
+
+        await ShiftBackAsync(pending, TimeSpan.FromSeconds(61));
+        Assert.Equal(HttpStatusCode.Accepted, (await ResendAsync(pending)).StatusCode);
+        Assert.True(_factory.ConfirmationSender.TryGetToken(pending, out var second));
+        Assert.NotEqual(first, second);
+
+        await AssertInvalidTokenAsync(await ConfirmAsync(first));
+        Assert.Equal(HttpStatusCode.OK, (await ConfirmAsync(second)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Reregister_replaces_only_expired_unconfirmed_account()
+    {
+        var email = UniqueEmail("again");
+        await RegisterAndGetTokenAsync(email);
+        var original = await FindUserAsync(email);
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await RegisterAsync(email)).StatusCode);
+
+        await ShiftBackAsync(email, TimeSpan.FromHours(24) + TimeSpan.FromMinutes(1));
+        _factory.ConfirmationSender.Clear();
+        Assert.Equal(HttpStatusCode.Created, (await RegisterAsync(email)).StatusCode);
+        var replaced = await FindUserAsync(email);
+        Assert.NotEqual(original.Id, replaced.Id);
+        Assert.True(_factory.ConfirmationSender.TryGetToken(email, out _));
+
+        // Tài khoản đã xác nhận thì không bao giờ bị thay, dù tạo đã lâu.
+        var kept = UniqueEmail("kept");
+        Assert.Equal(HttpStatusCode.OK, (await ConfirmAsync(await RegisterAndGetTokenAsync(kept))).StatusCode);
+        await ShiftBackAsync(kept, TimeSpan.FromDays(3));
+        Assert.Equal(HttpStatusCode.BadRequest, (await RegisterAsync(kept)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Reset_password_confirms_email()
+    {
+        var email = UniqueEmail("reset");
+        await RegisterAndGetTokenAsync(email);
+        Assert.Equal(
+            HttpStatusCode.Accepted,
+            (await _client.PostAsJsonAsync("/api/auth/forgot-password", new { email })).StatusCode);
+        Assert.True(_factory.EmailSender.TryGetToken(email, out var resetToken));
+        const string newPassword = "New!Valid123";
+
+        var reset = await _client.PostAsJsonAsync(
+            "/api/auth/reset-password",
+            new { token = resetToken, newPassword, confirmPassword = newPassword });
+
+        Assert.Equal(HttpStatusCode.OK, reset.StatusCode);
+        Assert.True((await FindUserAsync(email)).EmailConfirmed);
+        Assert.Equal(HttpStatusCode.OK, (await LoginAsync(email, newPassword)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Admin_created_staff_can_login_without_confirmation()
+    {
+        var admin = await _factory.CreateUserAsync(UniqueEmail("admin"), Password, role: "PlatformAdmin");
+        var adminLogin = await LoginAsync(admin.Email!, Password);
+        Assert.Equal(HttpStatusCode.OK, adminLogin.StatusCode);
+        var accessToken = (await adminLogin.Content.ReadFromJsonAsync<JsonElement>())
+            .GetProperty("accessToken").GetString();
+        var staffEmail = UniqueEmail("staff");
+        using var create = new HttpRequestMessage(HttpMethod.Post, "/api/platform-admin/users")
+        {
+            Content = JsonContent.Create(new
+            {
+                fullName = "Nhân Viên Soát Vé",
+                email = staffEmail,
+                phoneNumber = "0912345678",
+                role = "CheckInStaff"
+            })
+        };
+        create.Headers.Authorization = new("Bearer", accessToken);
+
+        var created = await _client.SendAsync(create);
+
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var temporaryPassword = (await created.Content.ReadFromJsonAsync<JsonElement>())
+            .GetProperty("temporaryPassword").GetString()!;
+        Assert.Equal(HttpStatusCode.OK, (await LoginAsync(staffEmail, temporaryPassword)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Without_email_configuration_new_accounts_can_login_immediately()
+    {
+        await using var factory = new AuthApiFactory();
+        using var client = factory.CreateClient();
+        await factory.InitializeDatabaseAsync();
+        var email = UniqueEmail("unconfigured");
+
+        var register = await client.PostAsJsonAsync("/api/auth/register", new
+        {
+            fullName = "Người Đăng Ký",
+            email,
+            password = Password,
+            confirmPassword = Password
+        });
+
+        Assert.Equal(HttpStatusCode.Created, register.StatusCode);
+        var body = await register.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.False(body.GetProperty("emailConfirmationRequired").GetBoolean());
+        Assert.False(factory.ConfirmationSender.TryGetToken(email, out _));
+        var login = await client.PostAsJsonAsync("/api/auth/login", new { email, password = Password });
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+    }
+
+    private Task<HttpResponseMessage> LoginAsync(string email, string password) =>
+        _client.PostAsJsonAsync("/api/auth/login", new { email, password });
+
+    private Task<HttpResponseMessage> ResendAsync(string email) =>
+        _client.PostAsJsonAsync("/api/auth/resend-confirmation", new { email });
+
     private Task<HttpResponseMessage> RegisterAsync(string email) =>
         _client.PostAsJsonAsync("/api/auth/register", new
         {

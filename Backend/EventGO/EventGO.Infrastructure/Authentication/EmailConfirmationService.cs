@@ -62,6 +62,9 @@ public sealed class EmailConfirmationService
     /// </summary>
     public bool IsRequired => IsRequiredBy(_options, _smtp);
 
+    /// <summary>Hạn của liên kết; tài khoản chưa xác nhận quá hạn này được đăng ký lại.</summary>
+    public TimeSpan TokenLifetime => _options.TokenLifetime;
+
     public static bool IsRequiredBy(EmailConfirmationOptions options, PasswordResetEmailOptions smtp) =>
         options.Enabled
         && smtp.IsSmtpConfigured()
