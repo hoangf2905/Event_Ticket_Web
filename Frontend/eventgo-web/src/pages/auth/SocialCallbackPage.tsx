@@ -11,15 +11,28 @@ import { useHideUrlToken } from "../../lib/useHideUrlToken";
 
 const PROVIDER_NAMES: Record<string, string> = { google: "Google", facebook: "Facebook" };
 
+// readCallback xóa state khỏi sessionStorage. StrictMode có thể gọi bộ khởi tạo
+// useState hai lần; nhớ kết quả theo URL để lần gọi sau không thành "invalid".
+let lastCallback: { key: string; result: SocialCallbackResult } | null = null;
+
+function readCallbackOnce(provider: string): SocialCallbackResult {
+  const key = `${provider}${window.location.search}`;
+  if (lastCallback?.key !== key) {
+    lastCallback = {
+      key,
+      result: readCallback(provider, window.location.search, window.sessionStorage),
+    };
+  }
+  return lastCallback.result;
+}
+
 /** Google/Facebook chuyển về đây sau khi người dùng đăng nhập ở trang của họ. */
 export const SocialCallbackPage = () => {
   const { provider = "" } = useParams();
   const navigate = useNavigate();
   const { login } = useAuthStore();
   // Đọc một lần (state dùng một lần) trước khi query bị xóa khỏi URL.
-  const [result] = useState<SocialCallbackResult>(() =>
-    readCallback(provider, window.location.search, window.sessionStorage),
-  );
+  const [result] = useState<SocialCallbackResult>(() => readCallbackOnce(provider));
   useHideUrlToken();
 
   const [error, setError] = useState<string | null>(() => {

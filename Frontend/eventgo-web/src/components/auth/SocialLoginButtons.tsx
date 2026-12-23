@@ -57,6 +57,16 @@ export function SocialLoginButtons({ returnTo, className, disabled, after }: Soc
     };
   }, []);
 
+  useEffect(() => {
+    // Bấm Back từ trang Google/Facebook: trình duyệt có thể khôi phục trang cũ
+    // (bfcache) với nút vẫn đang khóa.
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) setLeaving(false);
+    };
+    window.addEventListener("pageshow", onPageShow);
+    return () => window.removeEventListener("pageshow", onPageShow);
+  }, []);
+
   if (providers.length === 0) return null;
 
   function go(item: ExternalProvider) {
