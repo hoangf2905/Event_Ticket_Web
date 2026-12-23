@@ -78,3 +78,19 @@ export function resetPassword(
     }),
   });
 }
+
+/** Xác nhận email bằng token trong liên kết (FR07, UC01 luồng 6A). */
+export function confirmEmail(token: string): Promise<{ message: string }> {
+  return api<{ message: string }>("/auth/confirm-email", {
+    method: "POST",
+    body: JSON.stringify({ token }),
+  });
+}
+
+/** Gửi lại liên kết xác nhận email; server luôn trả cùng một câu. */
+export function resendConfirmation(email: string): Promise<{ message: string }> {
+  return api<{ message: string }>("/auth/resend-confirmation", {
+    method: "POST",
+    body: JSON.stringify({ email: email.trim() }),
+  });
+}

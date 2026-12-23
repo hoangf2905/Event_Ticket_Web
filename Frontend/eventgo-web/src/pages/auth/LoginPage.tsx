@@ -8,6 +8,8 @@ import { api, ApiError, setAccessToken, setRefreshToken } from "../../services/a
 import { loginSchema, type LoginFormValues } from "../../schemas/authSchemas";
 import { UserRole } from "../../types";
 import { homePathFor, roleFromSystemRoles } from "../../lib/roles";
+import { EMAIL_NOT_CONFIRMED, hasErrorCode } from "../../lib/emailConfirmation";
+import { ResendConfirmationButton } from "../../components/auth/ResendConfirmationButton";
 
 type BackendAuthResponse = {
   accessToken: string;
@@ -41,6 +43,8 @@ export const LoginPage = () => {
   const { login } = useAuthStore();
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // FR07: đúng mật khẩu nhưng chưa bấm link xác nhận email.
+  const [unconfirmedEmail, setUnconfirmedEmail] = useState<string | null>(null);
 
   const {
     register,
@@ -57,6 +61,7 @@ export const LoginPage = () => {
 
   const onSubmit = async (values: LoginFormValues) => {
     setError(null);
+    setUnconfirmedEmail(null);
 
     try {
       const auth = await api<BackendAuthResponse>("/auth/login", {
@@ -97,6 +102,9 @@ export const LoginPage = () => {
         navigate(homePathFor(determinedRole, mustChangePassword), { replace: true });
       }
     } catch (err: unknown) {
+      if (hasErrorCode(err, EMAIL_NOT_CONFIRMED)) {
+        setUnconfirmedEmail(values.email.trim());
+      }
       if (err instanceof ApiError) {
         setError(err.message);
       } else if (err instanceof Error) {
@@ -129,6 +137,13 @@ export const LoginPage = () => {
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
             <span className="leading-relaxed">{error}</span>
           </div>
+        )}
+
+        {unconfirmedEmail && (
+          <ResendConfirmationButton
+            email={unconfirmedEmail}
+            className="w-full py-2.5 border border-emerald-500/40 hover:bg-emerald-500/10 disabled:opacity-60 text-emerald-400 font-semibold text-xs rounded-xl flex items-center justify-center gap-2 transition-all"
+          />
         )}
 
         <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-4">

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -19,34 +19,14 @@ import {
   type ResetPasswordFormValues,
 } from "../../schemas/authSchemas";
 import { isResetTokenInvalid, readResetToken } from "../../lib/passwordReset";
-
-/**
- * OWASP: trang đặt lại không gửi Referer (token nằm trong URL) và token được
- * xóa khỏi thanh địa chỉ/lịch sử ngay khi đọc xong, chỉ giữ trong bộ nhớ.
- */
-function useHideResetToken() {
-  useEffect(() => {
-    const meta = document.createElement("meta");
-    meta.name = "referrer";
-    meta.content = "no-referrer";
-    document.head.appendChild(meta);
-    if (window.location.search) {
-      window.history.replaceState(
-        window.history.state,
-        "",
-        window.location.pathname,
-      );
-    }
-    return () => meta.remove();
-  }, []);
-}
+import { useHideUrlToken } from "../../lib/useHideUrlToken";
 
 export const ResetPasswordPage = () => {
   const navigate = useNavigate();
 
   // Đọc một lần trước khi query bị xóa khỏi URL.
   const [tokenFromLink] = useState(() => readResetToken(window.location.search));
-  useHideResetToken();
+  useHideUrlToken();
 
   const [linkExpired, setLinkExpired] = useState(false);
   const hasValidParams = Boolean(tokenFromLink) && !linkExpired;

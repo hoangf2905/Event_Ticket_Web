@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { api, ApiError } from "../services/api";
+import { ResendConfirmationButton } from "../components/auth/ResendConfirmationButton";
 import {
   getPasswordChecks,
   registerSchema,
@@ -23,6 +24,8 @@ export default function RegisterPage({
   const [error, setError] = useState("");
   const [success, setSuccess] = useState(false);
   const [socialMessage, setSocialMessage] = useState("");
+  // FR07: đăng ký bằng email phải bấm link xác nhận gửi về hộp thư.
+  const [confirmationSentAt, setConfirmationSentAt] = useState<number | null>(null);
 
   const {
     register,
@@ -71,7 +74,7 @@ export default function RegisterPage({
     setSocialMessage("");
 
     try {
-      await api<{ message: string }>("/auth/register", {
+      const res = await api<{ message: string; emailConfirmationRequired?: boolean }>("/auth/register", {
         method: "POST",
         body: JSON.stringify({
           fullName: values.fullName.trim(),
@@ -81,6 +84,7 @@ export default function RegisterPage({
         }),
       });
 
+      setConfirmationSentAt(res?.emailConfirmationRequired ? Date.now() : null);
       setSuccess(true);
     } catch (caught) {
       if (caught instanceof ApiError) {
@@ -180,11 +184,31 @@ export default function RegisterPage({
                     <polyline points="20 6 9 17 4 12" />
                   </svg>
                 </div>
-                <h2>Đăng ký thành công!</h2>
-                <p>
-                  Tài khoản <strong>{email || fullName}</strong> đã được tạo thành công. Bạn có thể đăng nhập ngay bây giờ để bắt đầu trải nghiệm.
-                </p>
+                {confirmationSentAt ? (
+                  <>
+                    <h2>Kiểm tra hộp thư của bạn</h2>
+                    <p>
+                      Chúng tôi đã gửi liên kết xác nhận tới <strong>{email}</strong>. Mở email
+                      và bấm liên kết để kích hoạt tài khoản, sau đó đăng nhập. Liên kết hết hạn
+                      sau 24 giờ. Không thấy email? Hãy xem thư mục Spam hoặc gửi lại.
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <h2>Đăng ký thành công!</h2>
+                    <p>
+                      Tài khoản <strong>{email || fullName}</strong> đã được tạo thành công. Bạn có thể đăng nhập ngay bây giờ để bắt đầu trải nghiệm.
+                    </p>
+                  </>
+                )}
                 <div className="success-actions">
+                  {confirmationSentAt && (
+                    <ResendConfirmationButton
+                      email={email}
+                      sentAt={confirmationSentAt}
+                      className="button full-width border border-white/30 text-white disabled:opacity-50"
+                    />
+                  )}
                   <button
                     type="button"
                     className="button primary full-width"
