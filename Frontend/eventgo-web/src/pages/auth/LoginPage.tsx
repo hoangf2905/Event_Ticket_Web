@@ -10,6 +10,7 @@ import { UserRole } from "../../types";
 import { homePathFor, roleFromSystemRoles } from "../../lib/roles";
 import { EMAIL_NOT_CONFIRMED, hasErrorCode } from "../../lib/emailConfirmation";
 import { ResendConfirmationButton } from "../../components/auth/ResendConfirmationButton";
+import { SocialLoginButtons } from "../../components/auth/SocialLoginButtons";
 
 type BackendAuthResponse = {
   accessToken: string;
@@ -145,6 +146,19 @@ export const LoginPage = () => {
             className="w-full py-2.5 border border-emerald-500/40 hover:bg-emerald-500/10 disabled:opacity-60 text-emerald-400 font-semibold text-xs rounded-xl flex items-center justify-center gap-2 transition-all"
           />
         )}
+
+        <SocialLoginButtons
+          returnTo={from ?? "/"}
+          className="social-register-group"
+          disabled={isSubmitting}
+          after={
+            <div className="flex items-center gap-3 text-[11px] text-slate-500">
+              <span className="h-px flex-1 bg-slate-800" />
+              <span>hoặc dùng email</span>
+              <span className="h-px flex-1 bg-slate-800" />
+            </div>
+          }
+        />
 
         <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-4">
           <div>
