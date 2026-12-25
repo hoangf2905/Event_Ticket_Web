@@ -218,6 +218,33 @@ public static class DependencyInjection
         services.AddSingleton<IPasswordResetRequestQueue>(provider =>
             provider.GetRequiredService<ChannelPasswordResetRequestQueue>());
         services.AddHostedService<PasswordResetRequestWorker>();
+        services.AddOptions<EmailConfirmationOptions>()
+            .Bind(configuration.GetSection(EmailConfirmationOptions.SectionName))
+            .Validate<IHostEnvironment>(
+                (options, environment) => PasswordResetEmailOptions.IsAllowedResetUrl(
+                    options.ConfirmUrl,
+                    environment.IsDevelopment()),
+                "EmailConfirmation:ConfirmUrl phải là URL HTTPS (http chỉ dùng khi Development).")
+            .ValidateOnStart();
+        services.AddScoped<IEmailConfirmationSender, SmtpEmailConfirmationSender>();
+        services.AddScoped<EmailConfirmationService>();
+        services.AddSingleton<ChannelEmailConfirmationRequestQueue>();
+        services.AddSingleton<IEmailConfirmationRequestQueue>(provider =>
+            provider.GetRequiredService<ChannelEmailConfirmationRequestQueue>());
+        services.AddHostedService<EmailConfirmationRequestWorker>();
+        services.AddOptions<ExternalLoginOptions>()
+            .Bind(configuration.GetSection(ExternalLoginOptions.SectionName))
+            .Validate<IHostEnvironment>(
+                (options, environment) => PasswordResetEmailOptions.IsAllowedResetUrl(
+                    options.RedirectBaseUrl,
+                    environment.IsDevelopment()),
+                "ExternalLogin:RedirectBaseUrl phải là URL HTTPS (http chỉ dùng khi Development).")
+            .Validate(
+                options => options.HasValidGraphApiVersion(),
+                "ExternalLogin:Facebook:GraphApiVersion phải có dạng v23.0.")
+            .ValidateOnStart();
+        // ExternalIdentityClient là typed HttpClient, đăng ký ở Program.cs.
+        services.AddScoped<IExternalLoginService, ExternalLoginService>();
         services.AddHttpContextAccessor();
         services.AddScoped<IAdminAuditLogger, AdminAuditLogger>();
         services.AddScoped<IAdminAuditLogQueryService, AdminAuditLogQueryService>();

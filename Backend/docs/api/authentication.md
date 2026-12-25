@@ -22,10 +22,18 @@ account is inactive, locked, missing, or its `SecurityStamp` no longer matches.
 
 Creates an active Identity account and atomically assigns the `Customer`
 system role. Identity normalizes the email, hashes the password, and enforces
-the configured password policy. The API does not require email confirmation.
+the configured password policy.
 
-Success: `201 Created`. Duplicate and invalid requests return `400` without
-confirming that a particular email already exists.
+Success: `201 Created` with `{ "message", "emailConfirmationRequired": true|false }`.
+Duplicate and invalid requests return `400` without confirming that a
+particular email already exists.
+
+When email confirmation is required (see [Email confirmation](#email-confirmation-fr07-uc01-6a)),
+the account is created with `EmailConfirmed = false` and a confirmation link is
+emailed; the user signs in only after opening it. Registering again with the
+email of an unconfirmed account is refused until its link has expired
+(`TokenLifetime`, 24 h); after that the old account is deleted and replaced.
+Confirmed accounts are never replaced.
 
 ### `POST /api/auth/login`
 
@@ -41,6 +49,72 @@ Success: `200 OK` with `accessToken`, `tokenType`, `expiresAt`, `user`,
 The JWT contains `sub`, `jti`, `iat`, email, system role claims, and a
 `security_stamp` claim. Wrong credentials, unknown users, inactive users, and
 locked users all receive the same `401 Unauthorized` response.
+
+A correct password on an account whose email is not confirmed returns
+`403 { "error": { "code": "EMAIL_NOT_CONFIRMED" }, "message" }`. The check runs
+only after the password matched, so it reveals nothing to someone who does not
+know the password. The login page then offers "Gửi lại email xác nhận".
+
+## Email confirmation (FR07, UC01 6A)
+
+Built like the forgot-password flow below:
+
+- **Token.** 32 random bytes from a CSPRNG, Base64Url (43 chars), stored only as
+  a SHA-256 hash in `EmailConfirmationTokens`, valid for `TokenLifetime`
+  (24 h), single use. Issuing a new link invalidates the user's earlier ones.
+- **Sending.** Registration and resend only put the email on an in-memory queue
+  (`ChannelEmailConfirmationRequestQueue`); `EmailConfirmationRequestWorker`
+  creates the token and sends `{EmailConfirmation:ConfirmUrl}?token=…` straight
+  over SMTP (not through `EmailOutbox`, so the link is never stored). At most
+  one link per `ResendCooldown` (60 s) and `MaxTokensPerHour` (5) per account.
+  A restart loses queued requests; the user clicks "Gửi lại".
+- **Other ways to a confirmed email.** Resetting the password through the
+  emailed link also confirms the email (the user proved they own the mailbox).
+  Accounts created by a Platform Admin are confirmed. Migration
+  `AddEmailConfirmationTokens` marks every account that existed before it as
+  confirmed.
+
+### `POST /api/auth/confirm-email`
+
+```json
+{ "token": "token-from-the-email-link" }
+```
+
+Success: `200 { "message" }`, and the account can sign in. A wrong, expired,
+used or superseded token, or an inactive account:
+`400 { "error": { "code": "CONFIRM_TOKEN_INVALID" }, "message" }`. The token is
+claimed atomically, so two clicks at once succeed only once.
+
+The `/confirm-email` page reads the token once, removes it from the address
+bar and sets `<meta name="referrer" content="no-referrer">`, like
+`/reset-password`.
+
+### `POST /api/auth/resend-confirmation`
+
+```json
+{ "email": "user@example.com" }
+```
+
+Always `202 Accepted` with the same message. A link is sent only when the email
+belongs to an active, unconfirmed account and the limits above allow it.
+
+### Turning it on and off
+
+```text
+EmailConfirmation__Enabled=true                # default true
+EmailConfirmation__ConfirmUrl=https://eventgo.example/confirm-email
+EmailConfirmation__TokenLifetime=1.00:00:00
+EmailConfirmation__ResendCooldown=00:01:00
+EmailConfirmation__MaxTokensPerHour=5
+```
+
+Confirmation is required only when `Enabled` is true **and** email can be sent:
+the `PasswordResetEmail` SMTP settings and `ConfirmUrl` are configured.
+Otherwise new accounts are created already confirmed, accounts still waiting
+for confirmation can sign in, and the worker logs a Warning at startup, so a
+machine without SMTP can still register users.
+`ConfirmUrl` follows the `ResetUrl` rule: `https`, plain `http` only in
+Development.
 
 ### `POST /api/auth/forgot-password`
 
@@ -207,6 +281,83 @@ apply it before deploying the new login/refresh service. Existing access tokens
 continue to work; existing clients can ignore the additive login fields.
 Use HTTPS and store credentials securely. Tokens and Authorization headers must
 not be logged. Token-table retention/cleanup remains an operational follow-up.
+
+## Google and Facebook sign-in
+
+Customers can register or sign in with a real Google or Facebook account. Both
+use the OAuth authorization-code redirect flow: the browser leaves for the
+provider's own login page, returns to the frontend at
+`/auth/callback/{provider}`, and the frontend sends the one-time `code` to the
+backend. The backend exchanges the code with the client secret, reads the
+provider's user, and issues a normal EventGO session (same body as
+`POST /api/auth/login`). No provider SDK runs in the browser.
+
+### `GET /api/auth/external/providers`
+
+Anonymous. Returns only the configured providers. An empty array means the
+frontend hides the buttons.
+
+```json
+[
+  { "provider": "google", "authorizationUrl": "https://accounts.google.com/o/oauth2/v2/auth?client_id=...&redirect_uri=...&response_type=code&scope=openid%20email%20profile&prompt=select_account" },
+  { "provider": "facebook", "authorizationUrl": "https://www.facebook.com/v23.0/dialog/oauth?client_id=...&redirect_uri=...&response_type=code&scope=email" }
+]
+```
+
+The URL has no `state`. The frontend generates a random `state`, stores it in
+`sessionStorage`, appends it, and checks it once on return (CSRF protection).
+
+### `POST /api/auth/external/{provider}`
+
+Anonymous, `auth` rate limit. `provider` is `google` or `facebook`.
+
+```json
+{ "code": "code returned by the provider" }
+```
+
+Success: `200` with `AuthResponse`. Account rules:
+
+| Situation | Result |
+|---|---|
+| Provider account already linked | Signs in to that account (even if the provider email changed). |
+| Email has no EventGO account | Creates a Customer account: email confirmed, no password, linked to the provider. |
+| Email exists, provider is Google with a verified email | Links Google to that account and signs in. If the account had never confirmed its email, its password is removed first, so whoever registered the address with a password cannot keep access. |
+| Email exists, account is PlatformAdmin, CheckInStaff or still on a temporary password | `409 EXTERNAL_ACCOUNT_EXISTS` (never auto-linked). |
+| Email exists, provider is Facebook | `409 EXTERNAL_ACCOUNT_EXISTS`: sign in with the password instead. |
+| No email (Facebook account registered by phone) or Google email not verified | `400 EXTERNAL_EMAIL_MISSING`. |
+| Code rejected by the provider, network failure, inactive or locked account | `400 EXTERNAL_LOGIN_FAILED`. |
+| Unknown or unconfigured provider | `404 EXTERNAL_PROVIDER_UNAVAILABLE`. |
+
+Error bodies follow `{ "error": { "code": "..." }, "message": "..." }`.
+Links are stored in the Identity table `AspNetUserLogins` (`LoginProvider` is
+`Google` or `Facebook`), so no migration is needed. Codes, tokens and secrets are
+never logged.
+
+### Configuration
+
+Put the secrets in user-secrets or environment variables, never in the repo.
+
+| Key | Meaning |
+|---|---|
+| `ExternalLogin:RedirectBaseUrl` | Frontend callback base, e.g. `http://localhost:5173/auth/callback`. The backend appends `/google` or `/facebook`. Must be HTTPS outside Development. |
+| `ExternalLogin:Google:ClientId`, `ExternalLogin:Google:ClientSecret` | Google OAuth client (type "Web application"). |
+| `ExternalLogin:Facebook:AppId`, `ExternalLogin:Facebook:AppSecret` | Meta app with the Facebook Login product. |
+| `ExternalLogin:Facebook:GraphApiVersion` | Default `v23.0`. |
+
+A provider is enabled only when its id, its secret and `RedirectBaseUrl` are
+all set.
+
+Provider setup for local development:
+
+- **Google** (Google Cloud Console → APIs & Services → Credentials): create an
+  OAuth client ID of type *Web application*. Add the authorized redirect URI
+  `http://localhost:5173/auth/callback/google`. While the consent screen is in
+  *Testing*, add the accounts that may sign in as test users.
+- **Facebook** (Meta for Developers → Create app → add *Facebook Login*): under
+  Facebook Login → Settings, add the valid OAuth redirect URI
+  `http://localhost:5173/auth/callback/facebook`. Request the `email`
+  permission. While the app is in *Development* mode, only app admins,
+  developers and testers can sign in.
 
 ## Platform Admin endpoints
 

@@ -18,6 +18,8 @@ public sealed class AuthService : IAuthService
     private readonly PasswordResetService _passwordReset;
     private readonly ILogger<AuthService> _logger;
     private readonly RefreshTokenService _refreshTokens;
+    private readonly EmailConfirmationService _emailConfirmation;
+    private readonly IEmailConfirmationRequestQueue _emailConfirmationQueue;
 
     public AuthService(
         UserManager<ApplicationUser> userManager,
@@ -26,7 +28,9 @@ public sealed class AuthService : IAuthService
         IPasswordResetRequestQueue passwordResetQueue,
         PasswordResetService passwordReset,
         ILogger<AuthService> logger,
-        RefreshTokenService refreshTokens)
+        RefreshTokenService refreshTokens,
+        EmailConfirmationService emailConfirmation,
+        IEmailConfirmationRequestQueue emailConfirmationQueue)
     {
         _userManager = userManager;
         _signInManager = signInManager;
@@ -35,9 +39,11 @@ public sealed class AuthService : IAuthService
         _passwordReset = passwordReset;
         _logger = logger;
         _refreshTokens = refreshTokens;
+        _emailConfirmation = emailConfirmation;
+        _emailConfirmationQueue = emailConfirmationQueue;
     }
 
-    public async Task<AuthOperationResult> RegisterAsync(
+    public async Task<AuthOperationResult<RegistrationResult>> RegisterAsync(
         RegisterRequest request,
         CancellationToken cancellationToken = default)
     {
@@ -46,28 +52,33 @@ public sealed class AuthService : IAuthService
 
         if (fullName.Length < 2)
         {
-            return AuthOperationResult.Failure(
+            return AuthOperationResult<RegistrationResult>.Failure(
                 "Họ tên phải có ít nhất 2 ký tự.");
         }
 
         if (request.Password != request.ConfirmPassword)
         {
-            return AuthOperationResult.Failure(
+            return AuthOperationResult<RegistrationResult>.Failure(
                 "Mật khẩu xác nhận không khớp.");
         }
 
-        if (await _userManager.FindByEmailAsync(email) is not null)
+        var existing = await _userManager.FindByEmailAsync(email);
+        if (existing is not null && !await TryRemoveExpiredUnconfirmedAsync(existing))
         {
-            return AuthOperationResult.Failure(
+            return AuthOperationResult<RegistrationResult>.Failure(
                 "Không thể đăng ký với thông tin đã cung cấp.");
         }
 
+        // FR07: khi bắt xác nhận, tài khoản chỉ đăng nhập được sau khi bấm link
+        // trong email. Không bắt thì coi như đã xác nhận.
+        var confirmationRequired = _emailConfirmation.IsRequired;
         var user = new ApplicationUser
         {
             UserName = email,
             Email = email,
             FullName = fullName,
-            IsActive = true
+            IsActive = true,
+            EmailConfirmed = !confirmationRequired
         };
 
         await using var transaction =
@@ -82,7 +93,8 @@ public sealed class AuthService : IAuthService
             if (!createResult.Succeeded)
             {
                 await transaction.RollbackAsync(cancellationToken);
-                return FailureFromIdentity(createResult);
+                return AuthOperationResult<RegistrationResult>.Failure(
+                    createResult.Errors.Select(error => error.Description).ToArray());
             }
 
             var roleResult = await _userManager.AddToRoleAsync(
@@ -99,18 +111,32 @@ public sealed class AuthService : IAuthService
             }
 
             await transaction.CommitAsync(cancellationToken);
-            return AuthOperationResult.Success();
         }
         catch (DbUpdateException exception)
             when (IsUniqueConstraintViolation(exception))
         {
             await transaction.RollbackAsync(cancellationToken);
-            return AuthOperationResult.Failure(
+            return AuthOperationResult<RegistrationResult>.Failure(
                 "Không thể đăng ký với thông tin đã cung cấp.");
         }
+
+        if (confirmationRequired)
+        {
+            // Gửi link ở tác vụ nền: SMTP chậm không làm chậm đăng ký. Hàng đợi
+            // đầy thì người dùng bấm "Gửi lại" ở trang đăng ký hoặc đăng nhập.
+            _emailConfirmationQueue.TryEnqueue(email);
+        }
+
+        return AuthOperationResult<RegistrationResult>.Success(
+            new RegistrationResult(confirmationRequired));
     }
 
-    public async Task<AuthResponse?> LoginAsync(
+    public Task<AuthOperationResult> ConfirmEmailAsync(
+        ConfirmEmailRequest request,
+        CancellationToken cancellationToken = default) =>
+        _emailConfirmation.ConfirmAsync(request.Token, cancellationToken);
+
+    public async Task<LoginResult> LoginAsync(
         LoginRequest request,
         CancellationToken cancellationToken = default)
     {
@@ -120,7 +146,7 @@ public sealed class AuthService : IAuthService
 
         if (user is null || !user.IsActive)
         {
-            return null;
+            return new LoginResult(null);
         }
 
         var result = await _signInManager.CheckPasswordSignInAsync(
@@ -130,10 +156,28 @@ public sealed class AuthService : IAuthService
 
         if (!result.Succeeded)
         {
-            return null;
+            return new LoginResult(null);
         }
 
-        return await _refreshTokens.CreateSessionAsync(user, cancellationToken);
+        // FR07: chỉ báo chưa xác nhận khi mật khẩu đúng, nên người không biết mật
+        // khẩu không dò được trạng thái tài khoản. Tắt xác nhận trong cấu hình
+        // thì tài khoản đang chờ cũng đăng nhập được.
+        if (_emailConfirmation.IsRequired && !user.EmailConfirmed)
+        {
+            return new LoginResult(null, LoginResult.EmailNotConfirmedCode);
+        }
+
+        return new LoginResult(await _refreshTokens.CreateSessionAsync(user, cancellationToken));
+    }
+
+    public Task ResendConfirmationAsync(
+        ResendConfirmationRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        // Như quên mật khẩu: chỉ xếp hàng rồi trả về, phản hồi không lộ tài khoản.
+        _emailConfirmationQueue.TryEnqueue(request.Email.Trim());
+        return Task.CompletedTask;
     }
 
     public async Task<UserResponse?> GetCurrentUserAsync(
@@ -273,6 +317,41 @@ public sealed class AuthService : IAuthService
             CreatedAt = user.CreatedAt,
             MustChangePassword = user.MustChangePassword
         };
+    }
+
+    /// <summary>
+    /// Email đã thuộc một tài khoản chưa xác nhận và link đã hết hạn: xóa tài
+    /// khoản đó để đăng ký lại (người đăng ký trước có thể nhập nhầm email).
+    /// Tài khoản chưa xác nhận chưa từng đăng nhập nên không có dữ liệu khác.
+    /// </summary>
+    private async Task<bool> TryRemoveExpiredUnconfirmedAsync(ApplicationUser user)
+    {
+        if (user.EmailConfirmed
+            || DateTimeOffset.UtcNow - user.CreatedAt <= _emailConfirmation.TokenLifetime)
+        {
+            return false;
+        }
+
+        try
+        {
+            var deleted = await _userManager.DeleteAsync(user);
+            if (deleted.Succeeded)
+            {
+                _logger.LogInformation(
+                    "Removed expired unconfirmed account {UserId} before re-registration.",
+                    user.Id);
+            }
+
+            return deleted.Succeeded;
+        }
+        catch (DbUpdateException exception)
+        {
+            _logger.LogWarning(
+                exception,
+                "Could not remove expired unconfirmed account {UserId}.",
+                user.Id);
+            return false;
+        }
     }
 
     private static AuthOperationResult FailureFromIdentity(

@@ -478,12 +478,21 @@ public sealed class AuthenticationApiTests : IAsyncLifetime
         $"{prefix}-{Guid.NewGuid():N}@example.com";
 }
 
-internal sealed class AuthApiFactory(string? sqlServerConnection = null) : WebApplicationFactory<Program>
+/// <param name="emailConfirmation">
+/// Bật xác nhận email khi đăng ký (FR07): cấu hình SMTP giả và ConfirmUrl. Mặc
+/// định tắt vì không có SMTP, nên tài khoản mới đăng nhập được ngay như trước.
+/// </param>
+internal sealed class AuthApiFactory(
+    string? sqlServerConnection = null,
+    bool emailConfirmation = false,
+    bool externalLogin = false) : WebApplicationFactory<Program>
 {
     private readonly SqliteConnection _connection =
         new("Data Source=:memory:");
 
     public CapturingPasswordResetEmailSender EmailSender { get; } = new();
+
+    public CapturingEmailConfirmationSender ConfirmationSender { get; } = new();
 
     public CapturingOrganizerApplicationNotifier OrganizerApplicationNotifier { get; } = new();
 
@@ -496,6 +505,9 @@ internal sealed class AuthApiFactory(string? sqlServerConnection = null) : WebAp
     public FakeEmailTransport EmailTransport { get; } = new();
 
     public CapturingEventStaffNotifier EventStaffNotifier { get; } = new();
+
+    /// <summary>Giả lập Google/Facebook khi bật <c>externalLogin</c>.</summary>
+    public FakeExternalProviderHandler ExternalProviders { get; } = new();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -515,6 +527,20 @@ internal sealed class AuthApiFactory(string? sqlServerConnection = null) : WebAp
         builder.UseSetting("TicketQr:SigningKey", TestTicketQr.SigningKey);
         // Test tự gọi EmailOutboxProcessor, không để worker nền chạy song song.
         builder.UseSetting("EmailOutbox:PollInterval", "00:00:00");
+        if (emailConfirmation)
+        {
+            builder.UseSetting("PasswordResetEmail:Host", "smtp.eventgo.test");
+            builder.UseSetting("PasswordResetEmail:FromAddress", "no-reply@eventgo.test");
+            builder.UseSetting("EmailConfirmation:ConfirmUrl", "https://eventgo.test/confirm-email");
+        }
+        if (externalLogin)
+        {
+            builder.UseSetting("ExternalLogin:RedirectBaseUrl", "https://eventgo.test/auth/callback");
+            builder.UseSetting("ExternalLogin:Google:ClientId", FakeExternalProviderHandler.GoogleClientId);
+            builder.UseSetting("ExternalLogin:Google:ClientSecret", FakeExternalProviderHandler.GoogleSecret);
+            builder.UseSetting("ExternalLogin:Facebook:AppId", FakeExternalProviderHandler.FacebookAppId);
+            builder.UseSetting("ExternalLogin:Facebook:AppSecret", FakeExternalProviderHandler.FacebookSecret);
+        }
 
         builder.ConfigureServices(services =>
         {
@@ -544,6 +570,11 @@ internal sealed class AuthApiFactory(string? sqlServerConnection = null) : WebAp
             services.RemoveAll<IPasswordResetRequestQueue>();
             services.AddSingleton<IPasswordResetRequestQueue, InlinePasswordResetRequestQueue>();
 
+            services.RemoveAll<IEmailConfirmationSender>();
+            services.AddSingleton<IEmailConfirmationSender>(ConfirmationSender);
+            services.RemoveAll<IEmailConfirmationRequestQueue>();
+            services.AddSingleton<IEmailConfirmationRequestQueue, InlineEmailConfirmationRequestQueue>();
+
             services.RemoveAll<IOrganizerApplicationNotifier>();
             services.AddSingleton<IOrganizerApplicationNotifier>(OrganizerApplicationNotifier);
 
@@ -552,6 +583,10 @@ internal sealed class AuthApiFactory(string? sqlServerConnection = null) : WebAp
 
             services.RemoveAll<IEventStaffNotifier>();
             services.AddSingleton<IEventStaffNotifier>(EventStaffNotifier);
+
+            // Không gọi Google/Facebook thật.
+            services.AddHttpClient<ExternalIdentityClient>()
+                .ConfigurePrimaryHttpMessageHandler(() => ExternalProviders);
         });
     }
 
@@ -591,7 +626,9 @@ internal sealed class AuthApiFactory(string? sqlServerConnection = null) : WebAp
             Email = email,
             UserName = email,
             FullName = "Authentication Test",
-            IsActive = isActive
+            IsActive = isActive,
+            // Như tài khoản có sẵn trước FR07 (migration đánh dấu đã xác nhận).
+            EmailConfirmed = true
         };
         var create = await userManager.CreateAsync(user, password);
         Assert.True(create.Succeeded);
@@ -739,6 +776,41 @@ internal sealed class CapturingPasswordResetEmailSender
         _tokens.TryGetValue(email, out token!);
 
     public void Clear() => _tokens.Clear();
+}
+
+internal sealed class CapturingEmailConfirmationSender : IEmailConfirmationSender
+{
+    private readonly ConcurrentDictionary<string, string> _tokens =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    public Task SendAsync(
+        string recipientEmail,
+        string token,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        _tokens[recipientEmail] = token;
+        return Task.CompletedTask;
+    }
+
+    public bool TryGetToken(string email, out string token) =>
+        _tokens.TryGetValue(email, out token!);
+
+    public void Clear() => _tokens.Clear();
+}
+
+internal sealed class InlineEmailConfirmationRequestQueue(IServiceScopeFactory scopes)
+    : IEmailConfirmationRequestQueue
+{
+    public bool TryEnqueue(string email)
+    {
+        using var scope = scopes.CreateScope();
+        scope.ServiceProvider.GetRequiredService<EmailConfirmationService>()
+            .ProcessRequestAsync(email, CancellationToken.None)
+            .GetAwaiter()
+            .GetResult();
+        return true;
+    }
 }
 
 internal sealed class InlinePasswordResetRequestQueue(IServiceScopeFactory scopes)

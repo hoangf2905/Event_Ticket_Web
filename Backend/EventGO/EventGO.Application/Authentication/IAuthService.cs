@@ -4,12 +4,20 @@ namespace EventGO.Application.Authentication;
 
 public interface IAuthService
 {
-    Task<AuthOperationResult> RegisterAsync(
+    Task<AuthOperationResult<RegistrationResult>> RegisterAsync(
         RegisterRequest request,
         CancellationToken cancellationToken = default);
 
-    Task<AuthResponse?> LoginAsync(
+    Task<AuthOperationResult> ConfirmEmailAsync(
+        ConfirmEmailRequest request,
+        CancellationToken cancellationToken = default);
+
+    Task<LoginResult> LoginAsync(
         LoginRequest request,
+        CancellationToken cancellationToken = default);
+
+    Task ResendConfirmationAsync(
+        ResendConfirmationRequest request,
         CancellationToken cancellationToken = default);
 
     Task<UserResponse?> GetCurrentUserAsync(

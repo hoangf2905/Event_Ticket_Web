@@ -35,6 +35,8 @@ import { LoginPage } from "../pages/auth/LoginPage";
 import { RegisterPage } from "../pages/auth/RegisterPage";
 import { ForgotPasswordPage } from "../pages/auth/ForgotPasswordPage";
 import { ResetPasswordPage } from "../pages/auth/ResetPasswordPage";
+import { ConfirmEmailPage } from "../pages/auth/ConfirmEmailPage";
+import { SocialCallbackPage } from "../pages/auth/SocialCallbackPage";
 import { UnauthorizedPage } from "../pages/auth/UnauthorizedPage";
 import { ForceChangePasswordPage } from "../pages/auth/ForceChangePasswordPage";
 
@@ -63,6 +65,8 @@ export const AppRoutes = () => {
       <Route path="/register" element={<RegisterPage />} />
       <Route path="/forgot-password" element={<ForgotPasswordPage />} />
       <Route path="/reset-password" element={<ResetPasswordPage />} />
+      <Route path="/confirm-email" element={<ConfirmEmailPage />} />
+      <Route path="/auth/callback/:provider" element={<SocialCallbackPage />} />
       <Route path="/unauthorized" element={<UnauthorizedPage />} />
 
       {/* UC01 luồng 6C: đổi mật khẩu tạm do Admin cấp, cho mọi tài khoản đã đăng nhập. */}

@@ -2785,6 +2785,13 @@ input:focus-visible {
   }
 }
 
+/* Chỉ bật Google + Facebook: hai cột (màn hẹp vẫn một cột). */
+@media (min-width: 481px) {
+  .social-register-group[data-count="2"] {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
 /* ==========================================================================
    Image Fallback Placeholders (Ready for dynamic DB data)
    ========================================================================== */
