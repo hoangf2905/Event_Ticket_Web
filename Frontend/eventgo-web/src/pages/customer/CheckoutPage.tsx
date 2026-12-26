@@ -13,6 +13,7 @@ import {
   Clock,
 } from "lucide-react";
 import { useAuthStore } from "../../stores/useAuthStore";
+import { checkoutSchema } from "../../schemas/authSchemas";
 import {
   createOrder,
   createPayment,
@@ -73,6 +74,16 @@ export const CheckoutPage = () => {
   const [fullName, setFullName] = useState(user?.fullName ?? "");
   const [email, setEmail] = useState(user?.email ?? "");
   const [phone, setPhone] = useState(user?.phoneNumber ?? "");
+  const [fieldErrors, setFieldErrors] = useState<{
+    fullName?: string;
+    email?: string;
+    phone?: string;
+  }>({});
+  const [touchedFields, setTouchedFields] = useState<{
+    fullName?: boolean;
+    email?: boolean;
+    phone?: boolean;
+  }>({});
   const [paymentMethod, setPaymentMethod] = useState<"VNPAY" | "MOMO" | "BANK">("VNPAY");
 
   const [stage, setStage] = useState<CheckoutStage>("idle");
@@ -242,13 +253,51 @@ export const CheckoutPage = () => {
     }
   };
 
+  const validateField = (
+    field: "fullName" | "email" | "phone",
+    value: string,
+  ): string | undefined => {
+    const result = checkoutSchema.shape[field].safeParse(value);
+    return result.success ? undefined : result.error.issues[0]?.message;
+  };
+
+  const handleFieldBlur = (
+    field: "fullName" | "email" | "phone",
+    value: string,
+  ) => {
+    setTouchedFields((prev) => ({ ...prev, [field]: true }));
+    setFieldErrors((prev) => ({ ...prev, [field]: validateField(field, value) }));
+  };
+
+  const handleFieldChange = (
+    field: "fullName" | "email" | "phone",
+    value: string,
+    setter: (v: string) => void,
+  ) => {
+    setter(value);
+    if (touchedFields[field]) {
+      setFieldErrors((prev) => ({ ...prev, [field]: validateField(field, value) }));
+    }
+  };
+
   const handleCreatePayment = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
 
-    if (!fullName.trim() || !email.trim() || !phone.trim()) {
-      setErrorMsg("Vui lòng nhập đầy đủ họ tên, email và số điện thoại.");
-      return;
+    if (!orderIdRef.current) {
+      const parsed = checkoutSchema.safeParse({ fullName, email, phone });
+      if (!parsed.success) {
+        const nextErrors: { fullName?: string; email?: string; phone?: string } = {};
+        for (const issue of parsed.error.issues) {
+          const key = issue.path[0] as keyof typeof nextErrors;
+          if (!nextErrors[key]) nextErrors[key] = issue.message;
+        }
+        setTouchedFields({ fullName: true, email: true, phone: true });
+        setFieldErrors(nextErrors);
+        setErrorMsg("Vui lòng kiểm tra lại thông tin người nhận vé.");
+        return;
+      }
+      setFieldErrors({});
     }
 
     setStage("creating");
@@ -451,7 +500,7 @@ export const CheckoutPage = () => {
         {/* Left: Form OR QR PaymentGate screen */}
         <div className="lg:col-span-2 space-y-6">
           {(stage === "idle" || stage === "creating") && (
-            <form onSubmit={handleCreatePayment} className="space-y-6">
+            <form onSubmit={handleCreatePayment} noValidate className="space-y-6">
               {/* Info */}
               <div className="bg-[#141922] p-6 rounded-2xl border border-slate-800 space-y-4">
                 <h2 className="text-base font-bold text-white">
@@ -463,17 +512,31 @@ export const CheckoutPage = () => {
                       htmlFor="checkout-fullname"
                       className="block text-xs text-slate-400 mb-1"
                     >
-                      Họ và tên
+                      Họ và tên <span className="text-red-400">*</span>
                     </label>
                     <input
                       id="checkout-fullname"
                       type="text"
+                      maxLength={150}
+                      autoComplete="name"
                       value={fullName}
-                      onChange={(e) => setFullName(e.target.value)}
-                      required
+                      onChange={(e) =>
+                        handleFieldChange("fullName", e.target.value, setFullName)
+                      }
+                      onBlur={(e) => handleFieldBlur("fullName", e.target.value)}
+                      aria-invalid={Boolean(fieldErrors.fullName)}
                       placeholder="Nhập họ và tên người nhận vé"
-                      className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3.5 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
+                      className={`w-full bg-slate-900 border rounded-lg px-3.5 py-2 text-sm text-white placeholder:text-slate-500 focus:outline-none transition-colors ${
+                        fieldErrors.fullName
+                          ? "border-red-500 focus:border-red-500"
+                          : "border-slate-700 focus:border-emerald-500"
+                      }`}
                     />
+                    {fieldErrors.fullName && (
+                      <p role="alert" className="mt-1 text-xs text-red-400">
+                        {fieldErrors.fullName}
+                      </p>
+                    )}
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
@@ -481,34 +544,63 @@ export const CheckoutPage = () => {
                         htmlFor="checkout-email"
                         className="block text-xs text-slate-400 mb-1"
                       >
-                        Email nhận vé
+                        Email nhận vé <span className="text-red-400">*</span>
                       </label>
                       <input
                         id="checkout-email"
                         type="email"
+                        maxLength={256}
+                        autoComplete="email"
                         value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                        required
+                        onChange={(e) =>
+                          handleFieldChange("email", e.target.value, setEmail)
+                        }
+                        onBlur={(e) => handleFieldBlur("email", e.target.value)}
+                        aria-invalid={Boolean(fieldErrors.email)}
                         placeholder="email@domain.com"
-                        className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3.5 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
+                        className={`w-full bg-slate-900 border rounded-lg px-3.5 py-2 text-sm text-white placeholder:text-slate-500 focus:outline-none transition-colors ${
+                          fieldErrors.email
+                            ? "border-red-500 focus:border-red-500"
+                            : "border-slate-700 focus:border-emerald-500"
+                        }`}
                       />
+                      {fieldErrors.email && (
+                        <p role="alert" className="mt-1 text-xs text-red-400">
+                          {fieldErrors.email}
+                        </p>
+                      )}
                     </div>
                     <div>
                       <label
                         htmlFor="checkout-phone"
                         className="block text-xs text-slate-400 mb-1"
                       >
-                        Số điện thoại
+                        Số điện thoại <span className="text-red-400">*</span>
                       </label>
                       <input
                         id="checkout-phone"
                         type="tel"
+                        inputMode="numeric"
+                        maxLength={11}
+                        autoComplete="tel"
                         value={phone}
-                        onChange={(e) => setPhone(e.target.value)}
-                        required
-                        placeholder="09xxxxxxxx"
-                        className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3.5 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
+                        onChange={(e) =>
+                          handleFieldChange("phone", e.target.value, setPhone)
+                        }
+                        onBlur={(e) => handleFieldBlur("phone", e.target.value)}
+                        aria-invalid={Boolean(fieldErrors.phone)}
+                        placeholder="0912345678"
+                        className={`w-full bg-slate-900 border rounded-lg px-3.5 py-2 text-sm text-white placeholder:text-slate-500 focus:outline-none transition-colors ${
+                          fieldErrors.phone
+                            ? "border-red-500 focus:border-red-500"
+                            : "border-slate-700 focus:border-emerald-500"
+                        }`}
                       />
+                      {fieldErrors.phone && (
+                        <p role="alert" className="mt-1 text-xs text-red-400">
+                          {fieldErrors.phone}
+                        </p>
+                      )}
                     </div>
                   </div>
                 </div>

@@ -55,6 +55,31 @@ public sealed class OrderCreationApiTests : IAsyncLifetime
         Assert.Equal(0, await host.QueryAsync(db => db.OrderItems.CountAsync()));
     }
 
+    [Theory]
+    [InlineData("+84901234567")]
+    [InlineData("1912345678")]
+    [InlineData("091234567")]
+    [InlineData("091234567890")]
+    [InlineData("abc")]
+    public async Task Invalid_customer_phone_returns_400(string phone)
+    {
+        var hold = await host.ReserveAsync();
+        using var response = await host.SendAsync(
+            HttpMethod.Post,
+            "/api/orders",
+            host.OwnerToken,
+            new
+            {
+                reservationId = hold.Id,
+                customerName = "Buyer",
+                customerEmail = "buyer@example.com",
+                customerPhone = phone
+            });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(0, await host.QueryAsync(db => db.Orders.CountAsync()));
+    }
+
     [Fact]
     public async Task Server_uses_snapshot_and_repeated_create_cannot_duplicate_order_or_stock()
     {

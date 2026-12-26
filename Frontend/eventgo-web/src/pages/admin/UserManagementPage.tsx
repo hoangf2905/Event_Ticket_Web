@@ -36,9 +36,13 @@ const ROLE_BADGE: Record<UserRole, string> = {
   Customer: "bg-blue-500/10 text-blue-400 border border-blue-500/20",
 };
 
+import {
+  emailSchema,
+  PHONE_ERROR_MESSAGE,
+  PHONE_REGEX,
+} from "../../schemas/authSchemas";
+
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-// Trùng quy tắc server: 0 và 9–10 chữ số.
-const PHONE_PATTERN = /^0\d{9,10}$/;
 
 function formatDate(dateStr: string): string {
   const d = new Date(dateStr);
@@ -62,31 +66,86 @@ export const UserManagementPage = () => {
   const [newRole, setNewRole] = useState<StaffAccountRole>("CheckInStaff");
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
+  const [createFieldErrors, setCreateFieldErrors] = useState<{
+    fullName?: string;
+    email?: string;
+    phone?: string;
+  }>({});
+  const [createTouched, setCreateTouched] = useState<{
+    fullName?: boolean;
+    email?: boolean;
+    phone?: boolean;
+  }>({});
   const [created, setCreated] = useState<CreateStaffAccountResponse | null>(null);
   const [copied, setCopied] = useState(false);
+
+  const validateStaffField = (
+    field: "fullName" | "email" | "phone",
+    value: string,
+  ): string | undefined => {
+    if (field === "fullName") {
+      const trimmed = value.trim();
+      if (!trimmed) return "Vui lòng nhập họ tên.";
+      if (trimmed.length < 2 || trimmed.length > 150) {
+        return "Họ tên có từ 2 đến 150 ký tự.";
+      }
+      return undefined;
+    }
+    if (field === "email") {
+      const res = emailSchema.safeParse(value);
+      return res.success ? undefined : res.error.issues[0]?.message;
+    }
+    const trimmed = value.trim();
+    if (!trimmed) return "Vui lòng nhập số điện thoại.";
+    return PHONE_REGEX.test(trimmed) ? undefined : PHONE_ERROR_MESSAGE;
+  };
+
+  const handleStaffBlur = (
+    field: "fullName" | "email" | "phone",
+    value: string,
+  ) => {
+    setCreateTouched((prev) => ({ ...prev, [field]: true }));
+    setCreateFieldErrors((prev) => ({
+      ...prev,
+      [field]: validateStaffField(field, value),
+    }));
+  };
+
+  const handleStaffChange = (
+    field: "fullName" | "email" | "phone",
+    value: string,
+    setter: (v: string) => void,
+  ) => {
+    setter(value);
+    if (createTouched[field]) {
+      setCreateFieldErrors((prev) => ({
+        ...prev,
+        [field]: validateStaffField(field, value),
+      }));
+    }
+  };
 
   const handleCreate = async (e: FormEvent) => {
     e.preventDefault();
     setCreateError(null);
+    const nextErrors = {
+      fullName: validateStaffField("fullName", newFullName),
+      email: validateStaffField("email", newEmail),
+      phone: validateStaffField("phone", newPhone),
+    };
+    if (nextErrors.fullName || nextErrors.email || nextErrors.phone) {
+      setCreateTouched({ fullName: true, email: true, phone: true });
+      setCreateFieldErrors(nextErrors);
+      return;
+    }
+    setCreateFieldErrors({});
     const fullName = newFullName.trim();
-    if (fullName.length < 2 || fullName.length > 150) {
-      setCreateError("Họ tên từ 2 đến 150 ký tự.");
-      return;
-    }
-    if (!EMAIL_PATTERN.test(newEmail.trim())) {
-      setCreateError("Email không hợp lệ.");
-      return;
-    }
-    if (!PHONE_PATTERN.test(newPhone.trim())) {
-      setCreateError("Số điện thoại bắt đầu bằng 0, gồm 10–11 chữ số.");
-      return;
-    }
     setCreating(true);
     try {
       const result = await createStaffAccount({
         fullName,
-        email: newEmail,
-        phoneNumber: newPhone,
+        email: newEmail.trim(),
+        phoneNumber: newPhone.trim(),
         role: newRole,
       });
       setCreated(result);
@@ -94,6 +153,7 @@ export const UserManagementPage = () => {
       setNewFullName("");
       setNewEmail("");
       setNewPhone("");
+      setCreateTouched({});
     } catch (err: unknown) {
       const error = err as { message?: string; status?: number };
       setCreateError(
@@ -315,37 +375,76 @@ export const UserManagementPage = () => {
         </div>
         <div className="grid sm:grid-cols-2 gap-3">
           <div>
-            <label htmlFor="staff-full-name" className="text-xs text-slate-400 block mb-1">Họ tên</label>
+            <label htmlFor="staff-full-name" className="text-xs text-slate-400 block mb-1">
+              Họ tên <span className="text-red-400">*</span>
+            </label>
             <input
               id="staff-full-name"
               value={newFullName}
               maxLength={150}
-              onChange={(e) => setNewFullName(e.target.value)}
-              className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+              autoComplete="name"
+              aria-invalid={Boolean(createFieldErrors.fullName)}
+              onChange={(e) => handleStaffChange("fullName", e.target.value, setNewFullName)}
+              onBlur={(e) => handleStaffBlur("fullName", e.target.value)}
+              placeholder="Nguyễn Văn A"
+              className={`w-full bg-slate-900 border rounded-xl px-3.5 py-2 text-xs text-white placeholder:text-slate-500 focus:outline-none transition-colors ${
+                createFieldErrors.fullName
+                  ? "border-red-500 focus:border-red-500"
+                  : "border-slate-700 focus:border-emerald-500"
+              }`}
             />
+            {createFieldErrors.fullName && (
+              <p role="alert" className="text-xs text-red-400 mt-1">{createFieldErrors.fullName}</p>
+            )}
           </div>
           <div>
-            <label htmlFor="staff-new-email" className="text-xs text-slate-400 block mb-1">Email</label>
+            <label htmlFor="staff-new-email" className="text-xs text-slate-400 block mb-1">
+              Email <span className="text-red-400">*</span>
+            </label>
             <input
               id="staff-new-email"
               type="email"
               value={newEmail}
               maxLength={256}
-              onChange={(e) => setNewEmail(e.target.value)}
-              className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+              autoComplete="email"
+              aria-invalid={Boolean(createFieldErrors.email)}
+              onChange={(e) => handleStaffChange("email", e.target.value, setNewEmail)}
+              onBlur={(e) => handleStaffBlur("email", e.target.value)}
+              placeholder="name@example.com"
+              className={`w-full bg-slate-900 border rounded-xl px-3.5 py-2 text-xs text-white placeholder:text-slate-500 focus:outline-none transition-colors ${
+                createFieldErrors.email
+                  ? "border-red-500 focus:border-red-500"
+                  : "border-slate-700 focus:border-emerald-500"
+              }`}
             />
+            {createFieldErrors.email && (
+              <p role="alert" className="text-xs text-red-400 mt-1">{createFieldErrors.email}</p>
+            )}
           </div>
           <div>
-            <label htmlFor="staff-phone" className="text-xs text-slate-400 block mb-1">Số điện thoại</label>
+            <label htmlFor="staff-phone" className="text-xs text-slate-400 block mb-1">
+              Số điện thoại <span className="text-red-400">*</span>
+            </label>
             <input
               id="staff-phone"
               type="tel"
+              inputMode="numeric"
               value={newPhone}
               maxLength={11}
-              onChange={(e) => setNewPhone(e.target.value)}
+              autoComplete="tel"
+              aria-invalid={Boolean(createFieldErrors.phone)}
+              onChange={(e) => handleStaffChange("phone", e.target.value, setNewPhone)}
+              onBlur={(e) => handleStaffBlur("phone", e.target.value)}
               placeholder="0912345678"
-              className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+              className={`w-full bg-slate-900 border rounded-xl px-3.5 py-2 text-xs text-white placeholder:text-slate-500 focus:outline-none transition-colors ${
+                createFieldErrors.phone
+                  ? "border-red-500 focus:border-red-500"
+                  : "border-slate-700 focus:border-emerald-500"
+              }`}
             />
+            {createFieldErrors.phone && (
+              <p role="alert" className="text-xs text-red-400 mt-1">{createFieldErrors.phone}</p>
+            )}
           </div>
           <div>
             <label htmlFor="staff-role" className="text-xs text-slate-400 block mb-1">Vai trò</label>

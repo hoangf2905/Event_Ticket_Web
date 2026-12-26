@@ -1,11 +1,16 @@
 import * as z from "zod";
 
-const emailSchema = z
+export const emailSchema = z
   .string()
   .trim()
   .min(1, "Vui lòng nhập email.")
   .email("Email không hợp lệ.")
   .max(256, "Email không được vượt quá 256 ký tự.");
+
+/** Quy tắc số điện thoại dùng chung FE & BE: bắt đầu bằng 0, gồm 10–11 chữ số. */
+export const PHONE_REGEX = /^0\d{9,10}$/;
+export const PHONE_ERROR_MESSAGE =
+  "Số điện thoại gồm 10–11 chữ số, bắt đầu bằng 0.";
 
 export const loginSchema = z.object({
   email: emailSchema,
@@ -77,14 +82,30 @@ export const updateProfileSchema = z.object({
   phoneNumber: z
     .string()
     .trim()
-    .max(30, "Số điện thoại không được vượt quá 30 ký tự.")
     .refine(
-      (val) => val === "" || /^[+]?[\d\s().-]{7,30}$/.test(val),
-      "Số điện thoại không hợp lệ."
+      (val) => val === "" || PHONE_REGEX.test(val),
+      PHONE_ERROR_MESSAGE
     ),
 });
 
 export type UpdateProfileFormValues = z.infer<typeof updateProfileSchema>;
+
+export const checkoutSchema = z.object({
+  fullName: z
+    .string()
+    .trim()
+    .min(1, "Vui lòng nhập họ và tên.")
+    .min(2, "Họ và tên phải có từ 2 đến 150 ký tự.")
+    .max(150, "Họ và tên phải có từ 2 đến 150 ký tự."),
+  email: emailSchema,
+  phone: z
+    .string()
+    .trim()
+    .min(1, "Vui lòng nhập số điện thoại.")
+    .regex(PHONE_REGEX, PHONE_ERROR_MESSAGE),
+});
+
+export type CheckoutFormValues = z.infer<typeof checkoutSchema>;
 
 export const changePasswordSchema = z
   .object({
