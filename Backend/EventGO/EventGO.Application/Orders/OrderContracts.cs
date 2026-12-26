@@ -7,13 +7,18 @@ public sealed class CreateOrderRequest
 {
     public Guid ReservationId { get; init; }
 
-    [Required, MaxLength(150)]
+    [Required(ErrorMessage = "Vui lòng nhập họ và tên.")]
+    [StringLength(150, MinimumLength = 2, ErrorMessage = "Họ tên phải có từ 2 đến 150 ký tự.")]
     public string CustomerName { get; init; } = string.Empty;
 
-    [Required, EmailAddress, MaxLength(256)]
+    [Required(ErrorMessage = "Vui lòng nhập email.")]
+    [EmailAddress(ErrorMessage = "Email không hợp lệ.")]
+    [MaxLength(256)]
     public string CustomerEmail { get; init; } = string.Empty;
 
-    [Required, MaxLength(30)]
+    [Required(ErrorMessage = "Vui lòng nhập số điện thoại.")]
+    [MaxLength(30)]
+    [RegularExpression(@"^0\d{9,10}$", ErrorMessage = "Số điện thoại gồm 10–11 chữ số, bắt đầu bằng 0.")]
     public string CustomerPhone { get; init; } = string.Empty;
 }
 

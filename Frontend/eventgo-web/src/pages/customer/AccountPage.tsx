@@ -531,13 +531,20 @@ export const AccountPage = () => {
                     <input
                       id="profile-fullName"
                       type="text"
+                      maxLength={150}
+                      autoComplete="name"
+                      aria-invalid={Boolean(profileErrors.fullName)}
                       {...registerProfile("fullName")}
                       placeholder="Nhập họ và tên"
-                      className="w-full bg-slate-950/60 border border-slate-800 rounded-xl pl-9 pr-3 py-2.5 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:border-emerald-500"
+                      className={`w-full bg-slate-950/60 border rounded-xl pl-9 pr-3 py-2.5 text-sm text-white placeholder:text-slate-600 focus:outline-none transition-colors ${
+                        profileErrors.fullName
+                          ? "border-red-500 focus:border-red-500"
+                          : "border-slate-800 focus:border-emerald-500"
+                      }`}
                     />
                   </div>
                   {profileErrors.fullName && (
-                    <p className="text-xs text-red-400 mt-1">
+                    <p role="alert" className="text-xs text-red-400 mt-1">
                       {profileErrors.fullName.message}
                     </p>
                   )}
@@ -555,13 +562,21 @@ export const AccountPage = () => {
                     <input
                       id="profile-phoneNumber"
                       type="tel"
+                      inputMode="numeric"
+                      maxLength={11}
+                      autoComplete="tel"
+                      aria-invalid={Boolean(profileErrors.phoneNumber)}
                       {...registerProfile("phoneNumber")}
-                      placeholder="Nhập số điện thoại"
-                      className="w-full bg-slate-950/60 border border-slate-800 rounded-xl pl-9 pr-3 py-2.5 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:border-emerald-500"
+                      placeholder="0912345678"
+                      className={`w-full bg-slate-950/60 border rounded-xl pl-9 pr-3 py-2.5 text-sm text-white placeholder:text-slate-600 focus:outline-none transition-colors ${
+                        profileErrors.phoneNumber
+                          ? "border-red-500 focus:border-red-500"
+                          : "border-slate-800 focus:border-emerald-500"
+                      }`}
                     />
                   </div>
                   {profileErrors.phoneNumber && (
-                    <p className="text-xs text-red-400 mt-1">
+                    <p role="alert" className="text-xs text-red-400 mt-1">
                       {profileErrors.phoneNumber.message}
                     </p>
                   )}

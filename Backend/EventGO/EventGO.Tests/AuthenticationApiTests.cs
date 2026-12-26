@@ -212,7 +212,7 @@ public sealed class AuthenticationApiTests : IAsyncLifetime
             HttpStatusCode.Unauthorized,
             (await _client.PutAsJsonAsync(
                 "/api/auth/me",
-                new { fullName = "Blocked", phoneNumber = "+84901234567" }))
+                new { fullName = "Blocked", phoneNumber = "0901234567" }))
             .StatusCode);
 
         var email = UniqueEmail("profile");
@@ -229,7 +229,7 @@ public sealed class AuthenticationApiTests : IAsyncLifetime
             new
             {
                 fullName = "Updated Name",
-                phoneNumber = "+84901234567",
+                phoneNumber = "0901234567",
                 isActive = false,
                 systemRoles = new[] { SystemRoles.PlatformAdmin },
                 email = "attacker@example.com"
@@ -242,12 +242,55 @@ public sealed class AuthenticationApiTests : IAsyncLifetime
         var updated = await userManager.FindByIdAsync(user.Id.ToString());
         Assert.NotNull(updated);
         Assert.Equal("Updated Name", updated.FullName);
-        Assert.Equal("+84901234567", updated.PhoneNumber);
+        Assert.Equal("0901234567", updated.PhoneNumber);
         Assert.Equal(email, updated.Email);
         Assert.True(updated.IsActive);
         Assert.False(await userManager.IsInRoleAsync(
             updated,
             SystemRoles.PlatformAdmin));
+    }
+
+    [Theory]
+    [InlineData("+84901234567")]
+    [InlineData("1912345678")]
+    [InlineData("091234567")]
+    [InlineData("091234567890")]
+    [InlineData("abc")]
+    public async Task Profile_update_rejects_invalid_phone(string phone)
+    {
+        var email = UniqueEmail("profile-invalid-phone");
+        await _factory.CreateUserAsync(email, ValidPassword);
+        var token = await GetTokenAsync(email, ValidPassword);
+
+        var response = await SendAuthorizedAsync(
+            HttpMethod.Put,
+            "/api/auth/me",
+            token,
+            new { fullName = "Valid Name", phoneNumber = phone });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Profile_update_allows_empty_phone()
+    {
+        var email = UniqueEmail("profile-empty-phone");
+        var user = await _factory.CreateUserAsync(email, ValidPassword);
+        var token = await GetTokenAsync(email, ValidPassword);
+
+        var response = await SendAuthorizedAsync(
+            HttpMethod.Put,
+            "/api/auth/me",
+            token,
+            new { fullName = "Valid Name", phoneNumber = "" });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var userManager = scope.ServiceProvider
+            .GetRequiredService<UserManager<ApplicationUser>>();
+        var updated = await userManager.FindByIdAsync(user.Id.ToString());
+        Assert.NotNull(updated);
+        Assert.Null(updated.PhoneNumber);
     }
 
     [Fact]

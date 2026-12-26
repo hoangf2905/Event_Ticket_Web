@@ -41,8 +41,14 @@ function formatVietnamTime(value: string): string {
   });
 }
 
-const inputClass =
-  "w-full bg-slate-950/60 border border-slate-800 rounded-xl px-3 py-2.5 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:border-emerald-500";
+const baseInputClass =
+  "w-full bg-slate-950/60 border rounded-xl px-3 py-2.5 text-sm text-white placeholder:text-slate-600 focus:outline-none transition-colors";
+const fieldClass = (hasError: boolean) =>
+  `${baseInputClass} ${
+    hasError
+      ? "border-red-500 focus:border-red-500"
+      : "border-slate-800 focus:border-emerald-500"
+  }`;
 
 /**
  * FR10, UC04 luồng 3B: Khách hàng đăng ký làm Ban tổ chức và theo dõi kết quả.
@@ -68,6 +74,7 @@ export function OrganizerApplicationSection() {
     formState: { errors, isSubmitting },
   } = useForm<OrganizerApplicationFormValues>({
     resolver: zodResolver(organizerApplicationSchema),
+    mode: "onTouched",
     defaultValues: {
       organizationName: "",
       contactEmail: "",
@@ -233,22 +240,54 @@ export function OrganizerApplicationSection() {
               <label htmlFor="org-app-name" className="block text-xs text-slate-400 font-medium mb-1.5">
                 Tên tổ chức <span className="text-red-400">*</span>
               </label>
-              <input id="org-app-name" {...register("organizationName")} className={inputClass} placeholder="VD: CLB Âm nhạc HUCE" />
-              {errors.organizationName && <p className="text-xs text-red-400 mt-1">{errors.organizationName.message}</p>}
+              <input
+                id="org-app-name"
+                maxLength={150}
+                aria-invalid={Boolean(errors.organizationName)}
+                {...register("organizationName")}
+                className={fieldClass(Boolean(errors.organizationName))}
+                placeholder="VD: CLB Âm nhạc HUCE"
+              />
+              {errors.organizationName && (
+                <p role="alert" className="text-xs text-red-400 mt-1">{errors.organizationName.message}</p>
+              )}
             </div>
             <div>
               <label htmlFor="org-app-email" className="block text-xs text-slate-400 font-medium mb-1.5">
                 Email liên hệ <span className="text-red-400">*</span>
               </label>
-              <input id="org-app-email" type="email" {...register("contactEmail")} className={inputClass} placeholder="lienhe@tochuc.vn" />
-              {errors.contactEmail && <p className="text-xs text-red-400 mt-1">{errors.contactEmail.message}</p>}
+              <input
+                id="org-app-email"
+                type="email"
+                maxLength={256}
+                autoComplete="email"
+                aria-invalid={Boolean(errors.contactEmail)}
+                {...register("contactEmail")}
+                className={fieldClass(Boolean(errors.contactEmail))}
+                placeholder="lienhe@tochuc.vn"
+              />
+              {errors.contactEmail && (
+                <p role="alert" className="text-xs text-red-400 mt-1">{errors.contactEmail.message}</p>
+              )}
             </div>
             <div>
               <label htmlFor="org-app-phone" className="block text-xs text-slate-400 font-medium mb-1.5">
                 Số điện thoại <span className="text-red-400">*</span>
               </label>
-              <input id="org-app-phone" type="tel" {...register("contactPhone")} className={inputClass} placeholder="0912345678" />
-              {errors.contactPhone && <p className="text-xs text-red-400 mt-1">{errors.contactPhone.message}</p>}
+              <input
+                id="org-app-phone"
+                type="tel"
+                inputMode="numeric"
+                maxLength={11}
+                autoComplete="tel"
+                aria-invalid={Boolean(errors.contactPhone)}
+                {...register("contactPhone")}
+                className={fieldClass(Boolean(errors.contactPhone))}
+                placeholder="0912345678"
+              />
+              {errors.contactPhone && (
+                <p role="alert" className="text-xs text-red-400 mt-1">{errors.contactPhone.message}</p>
+              )}
             </div>
             <div className="sm:col-span-2">
               <label htmlFor="org-app-description" className="block text-xs text-slate-400 font-medium mb-1.5">
@@ -257,11 +296,15 @@ export function OrganizerApplicationSection() {
               <textarea
                 id="org-app-description"
                 rows={4}
+                maxLength={2000}
+                aria-invalid={Boolean(errors.description)}
                 {...register("description")}
-                className={`${inputClass} resize-none`}
+                className={`${fieldClass(Boolean(errors.description))} resize-none`}
                 placeholder="Giới thiệu tổ chức, loại sự kiện dự định tổ chức…"
               />
-              {errors.description && <p className="text-xs text-red-400 mt-1">{errors.description.message}</p>}
+              {errors.description && (
+                <p role="alert" className="text-xs text-red-400 mt-1">{errors.description.message}</p>
+              )}
             </div>
           </div>
 
