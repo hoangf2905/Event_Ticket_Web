@@ -64,94 +64,111 @@ export const CustomerLayout = () => {
     <div className="min-h-screen bg-[#0d1117] text-slate-100 flex flex-col font-sans">
       {/* Main Header */}
       <header className="sticky top-0 z-30 bg-[#0d1117]/95 backdrop-blur border-b border-slate-800/80">
-        <div className="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-6 lg:gap-8 flex-1">
-            <Link to="/" className="text-xl font-bold tracking-tight text-white flex items-center gap-2 shrink-0">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4 lg:gap-6">
+          {/* Left: Brand & Discover */}
+          <div className="flex items-center gap-6 shrink-0">
+            <Link to="/" className="text-xl font-bold tracking-tight text-white flex items-center gap-2 shrink-0 whitespace-nowrap">
               <span className="w-8 h-8 rounded-lg bg-emerald-500 flex items-center justify-center text-black font-extrabold text-sm">
                 EG
               </span>
               <span>EventGO</span>
             </Link>
 
-            <nav className="hidden md:flex items-center gap-4 lg:gap-6 text-sm font-medium text-slate-300 flex-1">
-              <Link to="/" className="hover:text-emerald-400 transition-colors shrink-0">
-                Khám phá
-              </Link>
+            <Link
+              to="/"
+              className="hidden lg:inline-flex items-center h-9 text-sm font-medium text-slate-300 hover:text-emerald-400 transition-colors whitespace-nowrap"
+            >
+              Khám phá
+            </Link>
+          </div>
 
-              {/* Thanh tìm kiếm sự kiện ở giữa Khám phá và Vé của tôi */}
-              <form onSubmit={handleSearchSubmit} className="relative flex items-center w-full max-w-xs lg:max-w-sm">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 pointer-events-none" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Tìm sự kiện, địa điểm..."
-                  className="w-full bg-slate-900/90 border border-slate-700/80 hover:border-slate-600 focus:border-emerald-500 rounded-full pl-9 pr-8 py-1.5 text-xs text-white placeholder:text-slate-500 focus:outline-none transition-all shadow-inner"
-                />
-                {searchQuery && (
-                  <button
-                    type="button"
-                    onClick={handleClearSearch}
-                    className="absolute right-2.5 text-slate-400 hover:text-white"
-                    title="Xóa tìm kiếm"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </form>
+          {/* Center: Search */}
+          <form
+            onSubmit={handleSearchSubmit}
+            className="hidden md:flex relative items-center flex-1 min-w-0 max-w-md mx-auto"
+          >
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Tìm sự kiện, địa điểm..."
+              className="w-full h-9 bg-slate-900/90 border border-slate-700/80 hover:border-slate-600 focus:border-emerald-500 rounded-full pl-10 pr-8 text-xs text-white placeholder:text-slate-500 focus:outline-none transition-all shadow-inner"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={handleClearSearch}
+                className="absolute right-2.5 text-slate-400 hover:text-white transition-colors"
+                title="Xóa tìm kiếm"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </form>
 
-              <Link to="/my-tickets" className="hover:text-emerald-400 transition-colors flex items-center gap-1.5 shrink-0">
-                <Ticket className="w-4 h-4 text-emerald-400" />
+          {/* Right: Navigation & Account Actions */}
+          <div className="flex items-center gap-3 lg:gap-4 shrink-0">
+            <nav className="hidden lg:flex items-center gap-5 text-sm font-medium text-slate-300">
+              <Link
+                to="/my-tickets"
+                className="h-9 inline-flex items-center gap-1.5 hover:text-emerald-400 transition-colors whitespace-nowrap"
+              >
+                <Ticket className="w-4 h-4 text-emerald-400 shrink-0" />
                 <span>Vé của tôi</span>
               </Link>
-              <Link to="/my-orders" className="hover:text-emerald-400 transition-colors flex items-center gap-1.5 shrink-0">
-                <ShoppingBag className="w-4 h-4 text-emerald-400" />
+              <Link
+                to="/my-orders"
+                className="h-9 inline-flex items-center gap-1.5 hover:text-emerald-400 transition-colors whitespace-nowrap"
+              >
+                <ShoppingBag className="w-4 h-4 text-emerald-400 shrink-0" />
                 <span>Đơn hàng</span>
               </Link>
-              {canBecomeOrganizer && (
-                <Link to={isOrganizer ? "/organizer" : ORGANIZER_APPLICATION_PATH} className="hover:text-emerald-400 transition-colors flex items-center gap-1.5 text-slate-300 shrink-0">
-                  <Briefcase className="w-4 h-4 text-emerald-400" />
-                  <span>Dành cho BTC</span>
-                </Link>
-              )}
               {isCheckInStaff && (
-                <Link to="/staff/check-in" className="hover:text-emerald-400 transition-colors flex items-center gap-1.5 text-slate-300 shrink-0">
-                  <ScanLine className="w-4 h-4 text-emerald-400" />
+                <Link
+                  to="/staff/check-in"
+                  className="h-9 inline-flex items-center gap-1.5 text-slate-300 hover:text-emerald-400 transition-colors whitespace-nowrap"
+                >
+                  <ScanLine className="w-4 h-4 text-emerald-400 shrink-0" />
                   <span>Quét vé</span>
                 </Link>
               )}
               {user?.role === "Admin" && (
-                <Link to="/admin" className="hover:text-red-400 transition-colors flex items-center gap-1.5 text-red-400 shrink-0">
-                  <Shield className="w-4 h-4" />
+                <Link
+                  to="/admin"
+                  className="h-9 inline-flex items-center gap-1.5 text-red-400 hover:text-red-300 transition-colors whitespace-nowrap"
+                >
+                  <Shield className="w-4 h-4 shrink-0" />
                   <span>Cổng Admin</span>
                 </Link>
               )}
             </nav>
-          </div>
 
-          <div className="flex items-center gap-3 shrink-0">
-            {canBecomeOrganizer && (
-              <Link
-                to={isOrganizer ? "/organizer/create-event" : ORGANIZER_APPLICATION_PATH}
-                className="hidden sm:inline-flex items-center gap-1.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 px-3.5 py-1.5 rounded-lg text-sm font-medium transition-colors"
-              >
-                <Sparkles className="w-4 h-4" />
-                <span>{isOrganizer ? "Tạo sự kiện" : "Trở thành BTC"}</span>
-              </Link>
-            )}
+            <span className="hidden lg:block h-5 w-px bg-slate-800 shrink-0" aria-hidden="true" />
 
-            {user ? (
-              <div className="relative group">
+            <div className="flex items-center gap-2.5 shrink-0">
+              {canBecomeOrganizer && (
                 <Link
-                  to="/account"
-                  className="flex items-center gap-2 p-1.5 px-3 rounded-lg border border-slate-700/60 hover:bg-slate-800 text-slate-200 text-sm transition-colors"
+                  to={isOrganizer ? "/organizer/create-event" : ORGANIZER_APPLICATION_PATH}
+                  className="hidden sm:inline-flex items-center justify-center gap-1.5 h-9 bg-emerald-500 hover:bg-emerald-400 text-slate-950 px-3.5 rounded-lg text-sm font-semibold transition-colors whitespace-nowrap"
                 >
-                  <div className="w-6 h-6 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center justify-center text-xs font-bold">
-                    {user.fullName ? user.fullName.charAt(0).toUpperCase() : <User className="w-3.5 h-3.5" />}
-                  </div>
-                  <span className="hidden sm:inline font-medium max-w-[120px] truncate">{user.fullName}</span>
-                  <ChevronDown className="w-3.5 h-3.5 text-slate-400 group-hover:text-white transition-transform duration-200 group-hover:rotate-180" />
+                  <Sparkles className="w-4 h-4 shrink-0" />
+                  <span>{isOrganizer ? "Tạo sự kiện" : "Trở thành BTC"}</span>
                 </Link>
+              )}
+
+              {user ? (
+                <div className="relative group">
+                  <Link
+                    to="/account"
+                    className="h-9 flex items-center gap-2 px-2.5 rounded-lg border border-slate-700/60 hover:bg-slate-800 text-slate-200 text-sm transition-colors whitespace-nowrap"
+                  >
+                    <div className="w-6 h-6 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center justify-center text-xs font-bold shrink-0">
+                      {user.fullName ? user.fullName.charAt(0).toUpperCase() : <User className="w-3.5 h-3.5" />}
+                    </div>
+                    <span className="hidden sm:inline font-medium max-w-[120px] truncate">{user.fullName}</span>
+                    <ChevronDown className="w-3.5 h-3.5 text-slate-400 group-hover:text-white transition-transform duration-200 group-hover:rotate-180 shrink-0" />
+                  </Link>
 
                 {/* User Dropdown Menu */}
                 <div className="absolute right-0 top-full pt-2 w-56 opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 z-50">
@@ -233,22 +250,23 @@ export const CustomerLayout = () => {
                   </div>
                 </div>
               </div>
-            ) : (
-              <div className="flex items-center gap-2">
-                <Link
-                  to="/login"
-                  className="px-3 py-1.5 rounded-lg text-sm font-medium text-slate-300 hover:text-white hover:bg-slate-800/80 transition-colors"
-                >
-                  Đăng nhập
-                </Link>
-                <Link
-                  to="/register"
-                  className="px-3 py-1.5 rounded-lg text-sm font-semibold bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition-colors"
-                >
-                  Đăng ký
-                </Link>
-              </div>
-            )}
+              ) : (
+                <div className="flex items-center gap-2">
+                  <Link
+                    to="/login"
+                    className="h-9 inline-flex items-center px-3 rounded-lg text-sm font-medium text-slate-300 hover:text-white hover:bg-slate-800/80 transition-colors whitespace-nowrap"
+                  >
+                    Đăng nhập
+                  </Link>
+                  <Link
+                    to="/register"
+                    className="h-9 inline-flex items-center px-3.5 rounded-lg text-sm font-semibold bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition-colors whitespace-nowrap"
+                  >
+                    Đăng ký
+                  </Link>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </header>
