@@ -27,6 +27,98 @@ public sealed class AccountAdministrationService
         _auditLogger = auditLogger;
     }
 
+    public async Task<(List<AdminUserResponse> Items, int TotalCount)> ListUsersAsync(
+        AdminUserListQuery query,
+        CancellationToken cancellationToken = default)
+    {
+        var usersQuery = _dbContext.Users.AsNoTracking();
+
+        if (!string.IsNullOrWhiteSpace(query.Search))
+        {
+            var keyword = query.Search.Trim();
+            var normalizedKeyword = keyword.ToUpperInvariant();
+            usersQuery = usersQuery.Where(u =>
+                u.FullName.Contains(keyword)
+                || (u.Email != null && u.Email.Contains(keyword))
+                || (u.NormalizedEmail != null && u.NormalizedEmail.Contains(normalizedKeyword))
+                || (u.PhoneNumber != null && u.PhoneNumber.Contains(keyword)));
+        }
+
+        if (query.IsActive.HasValue)
+        {
+            var isActive = query.IsActive.Value;
+            usersQuery = usersQuery.Where(u => u.IsActive == isActive);
+        }
+
+        if (!string.IsNullOrWhiteSpace(query.Role))
+        {
+            var canonicalRole = GetCanonicalRole(query.Role);
+            if (canonicalRole is null)
+            {
+                return ([], 0);
+            }
+
+            var normalizedRole = canonicalRole.ToUpperInvariant();
+            usersQuery = usersQuery.Where(u =>
+                _dbContext.UserRoles.Any(ur =>
+                    ur.UserId == u.Id
+                    && _dbContext.Roles.Any(r =>
+                        r.Id == ur.RoleId && r.NormalizedName == normalizedRole)));
+        }
+
+        var totalCount = await usersQuery.CountAsync(cancellationToken);
+
+        // Chỉ chiếu các trường hiển thị cho Admin (không tải hash/stamp/token).
+        var page = await usersQuery
+            .OrderByDescending(u => u.CreatedAt)
+            .ThenByDescending(u => u.Id)
+            .Skip((query.Page - 1) * query.PageSize)
+            .Take(query.PageSize)
+            .Select(u => new
+            {
+                u.Id,
+                u.FullName,
+                u.Email,
+                u.PhoneNumber,
+                u.CreatedAt,
+                u.IsActive,
+                u.EmailConfirmed,
+                u.MustChangePassword
+            })
+            .ToListAsync(cancellationToken);
+
+        var userIds = page.Select(u => u.Id).ToList();
+        var roleMap = userIds.Count == 0
+            ? new Dictionary<Guid, string[]>()
+            : (await (
+                    from ur in _dbContext.UserRoles.AsNoTracking()
+                    join r in _dbContext.Roles.AsNoTracking() on ur.RoleId equals r.Id
+                    where userIds.Contains(ur.UserId) && r.Name != null
+                    select new { ur.UserId, RoleName = r.Name! }
+                ).ToListAsync(cancellationToken))
+                .GroupBy(x => x.UserId)
+                .ToDictionary(
+                    g => g.Key,
+                    g => g.Select(x => x.RoleName).Order(StringComparer.Ordinal).ToArray());
+
+        var items = page
+            .Select(u => new AdminUserResponse
+            {
+                Id = u.Id,
+                FullName = u.FullName,
+                Email = u.Email ?? string.Empty,
+                PhoneNumber = u.PhoneNumber,
+                SystemRoles = roleMap.TryGetValue(u.Id, out var roles) ? roles : [],
+                CreatedAt = u.CreatedAt,
+                IsActive = u.IsActive,
+                EmailConfirmed = u.EmailConfirmed,
+                MustChangePassword = u.MustChangePassword
+            })
+            .ToList();
+
+        return (items, totalCount);
+    }
+
     public async Task<AdminUserResponse?> FindUserByEmailAsync(
         string email,
         CancellationToken cancellationToken = default)
@@ -37,18 +129,7 @@ public sealed class AccountAdministrationService
             return null;
         }
 
-        var roles = await _userManager.GetRolesAsync(user);
-        return new AdminUserResponse
-        {
-            Id = user.Id,
-            FullName = user.FullName,
-            Email = user.Email ?? string.Empty,
-            PhoneNumber = user.PhoneNumber,
-            SystemRoles = roles.Order(StringComparer.Ordinal).ToArray(),
-            CreatedAt = user.CreatedAt,
-            IsActive = user.IsActive,
-            MustChangePassword = user.MustChangePassword
-        };
+        return await MapUserAsync(user);
     }
 
     public async Task<AccountAdministrationResult> AssignSystemRoleAsync(
@@ -399,10 +480,10 @@ public sealed class AccountAdministrationService
             select member.Id
         ).AnyAsync(cancellationToken);
 
-    private async Task<UserResponse> MapUserAsync(ApplicationUser user)
+    private async Task<AdminUserResponse> MapUserAsync(ApplicationUser user)
     {
         var roles = await _userManager.GetRolesAsync(user);
-        return new UserResponse
+        return new AdminUserResponse
         {
             Id = user.Id,
             FullName = user.FullName,
@@ -410,6 +491,8 @@ public sealed class AccountAdministrationService
             PhoneNumber = user.PhoneNumber,
             SystemRoles = roles.Order(StringComparer.Ordinal).ToArray(),
             CreatedAt = user.CreatedAt,
+            IsActive = user.IsActive,
+            EmailConfirmed = user.EmailConfirmed,
             MustChangePassword = user.MustChangePassword
         };
     }
