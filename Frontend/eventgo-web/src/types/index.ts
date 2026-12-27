@@ -304,6 +304,7 @@ export interface AdminUserResponse {
   /** Vai hiển thị, suy từ systemRoles ở adminService. */
   role: UserRole;
   isActive: boolean;
+  emailConfirmed?: boolean;
   mustChangePassword?: boolean;
   createdAt: string;
 }

@@ -76,6 +76,35 @@ export function hideEvent(
   });
 }
 
+export interface AdminUserListQueryParams {
+  search?: string;
+  role?: string;
+  isActive?: boolean;
+  page?: number;
+  pageSize?: number;
+}
+
+/** Danh sách toàn bộ user đã đăng ký (mới nhất lên đầu, đọc header X-Total-Count) */
+export async function getAdminUsers(
+  params: AdminUserListQueryParams = {},
+): Promise<{ items: AdminUserResponse[]; totalCount: number }> {
+  const qs = new URLSearchParams();
+  if (params.search?.trim()) qs.set("search", params.search.trim());
+  if (params.role?.trim()) qs.set("role", params.role.trim());
+  if (params.isActive !== undefined) qs.set("isActive", String(params.isActive));
+  if (params.page !== undefined) qs.set("page", String(params.page));
+  if (params.pageSize !== undefined) qs.set("pageSize", String(params.pageSize));
+  const query = qs.toString();
+  const { data, headers } = await apiWithHeaders<AdminUserResponse[]>(
+    `/platform-admin/users/list${query ? `?${query}` : ""}`,
+  );
+  const total = Number.parseInt(headers.get("X-Total-Count") ?? "", 10);
+  return {
+    items: data.map(withDisplayRole),
+    totalCount: Number.isFinite(total) && total >= 0 ? total : data.length,
+  };
+}
+
 /** Tìm user theo email */
 export async function findUserByEmail(email: string): Promise<AdminUserResponse> {
   return withDisplayRole(

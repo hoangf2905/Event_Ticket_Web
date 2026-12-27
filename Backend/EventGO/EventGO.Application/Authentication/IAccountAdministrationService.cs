@@ -27,10 +27,18 @@ public sealed record CreateStaffAccountResult(
 
 public sealed record AccountAdministrationResult(
     AccountAdministrationError Error,
-    UserResponse? User = null);
+    AdminUserResponse? User = null);
 
 public interface IAccountAdministrationService
 {
+    /// <summary>
+    /// Danh sách toàn bộ tài khoản đã đăng ký (mới nhất lên đầu), hỗ trợ
+    /// lọc theo từ khóa (tên/email/SĐT), vai trò, trạng thái và phân trang.
+    /// </summary>
+    Task<(List<AdminUserResponse> Items, int TotalCount)> ListUsersAsync(
+        AdminUserListQuery query,
+        CancellationToken cancellationToken = default);
+
     /// <summary>
     /// Tra cứu tài khoản theo email (không phân biệt hoa thường),
     /// để Admin lấy userId khi cấp vai trò hoặc khóa tài khoản.

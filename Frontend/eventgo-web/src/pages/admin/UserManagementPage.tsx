@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import {
   UserCheck,
   ShieldAlert,
@@ -8,19 +8,32 @@ import {
   Copy,
   KeyRound,
   UserPlus,
+  Users,
+  RefreshCw,
+  ChevronLeft,
+  ChevronRight,
+  X,
 } from "lucide-react";
 import {
-  findUserByEmail,
+  getAdminUsers,
   updateAccountStatus,
   assignSystemRole,
   createStaffAccount,
 } from "../../services/adminService";
+import { useAuthStore } from "../../stores/useAuthStore";
+import {
+  emailSchema,
+  PHONE_ERROR_MESSAGE,
+  PHONE_REGEX,
+} from "../../schemas/authSchemas";
 import type {
   AdminUserResponse,
   CreateStaffAccountResponse,
   StaffAccountRole,
   UserRole,
 } from "../../types";
+
+const PAGE_SIZE = 10;
 
 const ROLE_LABELS: Record<UserRole, string> = {
   Admin: "Admin",
@@ -36,26 +49,24 @@ const ROLE_BADGE: Record<UserRole, string> = {
   Customer: "bg-blue-500/10 text-blue-400 border border-blue-500/20",
 };
 
-import {
-  emailSchema,
-  PHONE_ERROR_MESSAGE,
-  PHONE_REGEX,
-} from "../../schemas/authSchemas";
-
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
 function formatDate(dateStr: string): string {
   const d = new Date(dateStr);
   return `${d.getDate().toString().padStart(2, "0")}.${(d.getMonth() + 1).toString().padStart(2, "0")}.${d.getFullYear()}`;
 }
 
 export const UserManagementPage = () => {
-  const [searchEmail, setSearchEmail] = useState("");
-  const [searchResult, setSearchResult] = useState<AdminUserResponse | null>(
-    null,
-  );
-  const [searching, setSearching] = useState(false);
-  const [searchError, setSearchError] = useState<string | null>(null);
+  const currentUser = useAuthStore((state) => state.user);
+
+  // Danh sách toàn bộ người dùng từ database.
+  const [users, setUsers] = useState<AdminUserResponse[]>([]);
+  const [totalCount, setTotalCount] = useState(0);
+  const [page, setPage] = useState(1);
+  const [searchInput, setSearchInput] = useState("");
+  const [appliedSearch, setAppliedSearch] = useState("");
+  const [roleFilter, setRoleFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"" | "active" | "inactive">("");
+  const [loadingList, setLoadingList] = useState(true);
+  const [listError, setListError] = useState<string | null>(null);
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
 
@@ -78,6 +89,103 @@ export const UserManagementPage = () => {
   }>({});
   const [created, setCreated] = useState<CreateStaffAccountResponse | null>(null);
   const [copied, setCopied] = useState(false);
+
+  const loadUsers = useCallback(
+    async (targetPage: number, search: string, role: string, status: "" | "active" | "inactive") => {
+      setLoadingList(true);
+      setListError(null);
+      try {
+        const res = await getAdminUsers({
+          search: search || undefined,
+          role: role || undefined,
+          isActive: status === "" ? undefined : status === "active",
+          page: targetPage,
+          pageSize: PAGE_SIZE,
+        });
+        setUsers(res.items);
+        setTotalCount(res.totalCount);
+      } catch (err: unknown) {
+        setListError(
+          (err as { message?: string })?.message ?? "Không tải được danh sách người dùng.",
+        );
+      } finally {
+        setLoadingList(false);
+      }
+    },
+    [],
+  );
+
+  useEffect(() => {
+    void loadUsers(page, appliedSearch, roleFilter, statusFilter);
+  }, [page, appliedSearch, roleFilter, statusFilter, loadUsers]);
+
+  const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
+  const rangeStart = totalCount === 0 ? 0 : (page - 1) * PAGE_SIZE + 1;
+  const rangeEnd = Math.min(page * PAGE_SIZE, totalCount);
+
+  const handleSearchSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    setActionMessage(null);
+    const trimmed = searchInput.trim();
+    if (page !== 1) {
+      setPage(1);
+    }
+    if (trimmed === appliedSearch && page === 1) {
+      void loadUsers(1, trimmed, roleFilter, statusFilter);
+    } else {
+      setAppliedSearch(trimmed);
+    }
+  };
+
+  const handleClearSearch = () => {
+    setSearchInput("");
+    setAppliedSearch("");
+    setPage(1);
+  };
+
+  const replaceUserRow = (updated: AdminUserResponse) => {
+    setUsers((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+  };
+
+  const handleToggleStatus = async (user: AdminUserResponse) => {
+    setProcessingId(user.id);
+    setActionMessage(null);
+    try {
+      const updated = await updateAccountStatus(user.id, !user.isActive);
+      replaceUserRow(updated);
+      setActionMessage(
+        updated.isActive
+          ? `✓ Đã mở khóa tài khoản ${updated.email}.`
+          : `✓ Đã khóa tài khoản ${updated.email}.`,
+      );
+      if (statusFilter !== "") {
+        void loadUsers(page, appliedSearch, roleFilter, statusFilter);
+      }
+    } catch (err: unknown) {
+      setActionMessage((err as { message?: string })?.message ?? "Thao tác thất bại.");
+    } finally {
+      setProcessingId(null);
+    }
+  };
+
+  const handleAssignRole = async (user: AdminUserResponse, role: string) => {
+    setProcessingId(user.id);
+    setActionMessage(null);
+    try {
+      const updated = await assignSystemRole(user.id, role);
+      replaceUserRow(updated);
+      setActionMessage(
+        `✓ Đã chuyển vai trò của ${updated.email} sang ${ROLE_LABELS[updated.role]}.`,
+      );
+      if (roleFilter !== "") {
+        void loadUsers(page, appliedSearch, roleFilter, statusFilter);
+      }
+    } catch (err: unknown) {
+      setActionMessage((err as { message?: string })?.message ?? "Thao tác thất bại.");
+    } finally {
+      setProcessingId(null);
+    }
+  };
 
   const validateStaffField = (
     field: "fullName" | "email" | "phone",
@@ -154,6 +262,12 @@ export const UserManagementPage = () => {
       setNewEmail("");
       setNewPhone("");
       setCreateTouched({});
+      // Làm mới danh sách user để thấy tài khoản vừa tạo.
+      if (page !== 1) {
+        setPage(1);
+      } else {
+        void loadUsers(1, appliedSearch, roleFilter, statusFilter);
+      }
     } catch (err: unknown) {
       const error = err as { message?: string; status?: number };
       setCreateError(
@@ -176,184 +290,289 @@ export const UserManagementPage = () => {
     }
   };
 
-  const handleSearch = async () => {
-    if (!searchEmail.trim()) return;
-    setSearching(true);
-    setSearchError(null);
-    setSearchResult(null);
-    setActionMessage(null);
-    try {
-      const user = await findUserByEmail(searchEmail.trim());
-      setSearchResult(user);
-    } catch (err: unknown) {
-      const e = err as { message?: string; status?: number };
-      setSearchError(
-        e.status === 404
-          ? "Không tìm thấy tài khoản với email này."
-          : (e.message ?? "Đã có lỗi xảy ra."),
-      );
-    } finally {
-      setSearching(false);
-    }
-  };
-
-  const handleToggleStatus = async (user: AdminUserResponse) => {
-    setProcessingId(user.id);
-    setActionMessage(null);
-    try {
-      const updated = await updateAccountStatus(user.id, !user.isActive);
-      setSearchResult(updated);
-      setActionMessage(
-        updated.isActive ? "✓ Đã mở khóa tài khoản." : "✓ Đã khóa tài khoản.",
-      );
-    } catch (err: unknown) {
-      setActionMessage((err as { message?: string })?.message ?? "Thao tác thất bại.");
-    } finally {
-      setProcessingId(null);
-    }
-  };
-
-  const handleAssignRole = async (user: AdminUserResponse, role: string) => {
-    setProcessingId(user.id);
-    setActionMessage(null);
-    try {
-      const updated = await assignSystemRole(user.id, role);
-      setSearchResult(updated);
-      setActionMessage(`✓ Đã gán vai trò ${ROLE_LABELS[updated.role]} thành công.`);
-    } catch (err: unknown) {
-      setActionMessage((err as { message?: string })?.message ?? "Thao tác thất bại.");
-    } finally {
-      setProcessingId(null);
-    }
-  };
-
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold text-white">Quản lý người dùng</h1>
         <p className="text-xs text-slate-400 mt-1">
-          Tìm tài khoản theo email, thay đổi vai trò và trạng thái
+          Xem toàn bộ tài khoản đã đăng ký, lọc tìm, thay đổi vai trò/trạng thái và tạo tài khoản nhân viên
         </p>
       </div>
 
-      {/* Search */}
+      {/* Danh sách toàn bộ người dùng từ database */}
       <div className="bg-[#141A1E] border border-slate-800 rounded-2xl p-6 space-y-4">
-        <h2 className="text-sm font-bold text-white">Tìm tài khoản theo email</h2>
-        <div className="flex gap-2">
-          <div className="relative flex-1">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-            <input
-              type="email"
-              value={searchEmail}
-              onChange={(e) => setSearchEmail(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && handleSearch()}
-              placeholder="user@example.com"
-              className="w-full bg-slate-900 border border-slate-700 rounded-xl pl-9 pr-3.5 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
-            />
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <Users className="w-4 h-4 text-emerald-400" />
+            <h2 className="text-sm font-bold text-white">Danh sách tài khoản</h2>
+            <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-800 text-slate-300 border border-slate-700">
+              {totalCount} tài khoản
+            </span>
           </div>
           <button
-            onClick={handleSearch}
-            disabled={searching || !searchEmail.trim()}
-            className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition-colors disabled:opacity-50 flex items-center gap-2"
+            type="button"
+            onClick={() => void loadUsers(page, appliedSearch, roleFilter, statusFilter)}
+            disabled={loadingList}
+            className="self-start sm:self-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors disabled:opacity-50"
           >
-            {searching && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-            Tìm kiếm
+            <RefreshCw className={`w-3.5 h-3.5 ${loadingList ? "animate-spin" : ""}`} />
+            Làm mới
           </button>
         </div>
 
-        {searchError && (
-          <div className="flex items-center gap-2 text-red-400 text-xs">
-            <AlertCircle className="w-4 h-4" />
-            <span>{searchError}</span>
+        {/* Bộ lọc & tìm kiếm */}
+        <form onSubmit={handleSearchSubmit} className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
+          <div className="relative md:col-span-6">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              placeholder="Tìm theo họ tên, email hoặc số điện thoại..."
+              className="w-full h-9 bg-slate-900 border border-slate-700 rounded-xl pl-9 pr-8 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-emerald-500"
+            />
+            {searchInput && (
+              <button
+                type="button"
+                onClick={handleClearSearch}
+                aria-label="Xóa từ khóa tìm kiếm"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
-        )}
+          <select
+            aria-label="Lọc theo vai trò"
+            value={roleFilter}
+            onChange={(e) => {
+              setRoleFilter(e.target.value);
+              setPage(1);
+            }}
+            className="md:col-span-2 h-9 bg-slate-900 border border-slate-700 rounded-xl px-3 text-xs text-white focus:outline-none focus:border-emerald-500"
+          >
+            <option value="">Tất cả vai trò</option>
+            <option value="Customer">Khách hàng</option>
+            <option value="Organizer">Ban tổ chức</option>
+            <option value="CheckInStaff">Nhân viên check-in</option>
+            <option value="PlatformAdmin">Admin</option>
+          </select>
+          <select
+            aria-label="Lọc theo trạng thái"
+            value={statusFilter}
+            onChange={(e) => {
+              setStatusFilter(e.target.value as "" | "active" | "inactive");
+              setPage(1);
+            }}
+            className="md:col-span-2 h-9 bg-slate-900 border border-slate-700 rounded-xl px-3 text-xs text-white focus:outline-none focus:border-emerald-500"
+          >
+            <option value="">Tất cả trạng thái</option>
+            <option value="active">Hoạt động</option>
+            <option value="inactive">Bị khóa</option>
+          </select>
+          <button
+            type="submit"
+            disabled={loadingList}
+            className="md:col-span-2 h-9 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition-colors disabled:opacity-50 inline-flex items-center justify-center gap-1.5"
+          >
+            {loadingList && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+            Tìm kiếm
+          </button>
+        </form>
 
         {actionMessage && (
           <p
+            role="status"
             className={`text-xs ${actionMessage.startsWith("✓") ? "text-emerald-400" : "text-red-400"}`}
           >
             {actionMessage}
           </p>
         )}
 
-        {/* Result */}
-        {searchResult && (
-          <div className="bg-slate-900/60 border border-slate-700 rounded-xl p-5 space-y-4">
-            <div className="flex flex-col sm:flex-row justify-between gap-4">
-              <div className="space-y-1">
-                <p className="text-base font-bold text-white">
-                  {searchResult.fullName}
-                </p>
-                <p className="text-xs text-slate-400">{searchResult.email}</p>
-                <p className="text-xs text-slate-500">
-                  Tham gia:{" "}
-                  {searchResult.createdAt
-                    ? formatDate(searchResult.createdAt)
-                    : "—"}
-                </p>
-              </div>
-              <div className="flex flex-col items-start sm:items-end gap-2">
-                <span
-                  className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${ROLE_BADGE[searchResult.role]}`}
-                >
-                  {ROLE_LABELS[searchResult.role]}
-                </span>
-                {searchResult.mustChangePassword && (
-                  <span className="text-[10px] text-amber-400">Chưa đổi mật khẩu tạm</span>
-                )}
-                <span
-                  className={`text-[10px] font-semibold ${
-                    searchResult.isActive ? "text-emerald-400" : "text-red-400"
-                  }`}
-                >
-                  {searchResult.isActive ? "Hoạt động" : "Bị khóa"}
-                </span>
-              </div>
-            </div>
+        {listError && (
+          <div role="alert" className="flex items-center justify-between gap-3 p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 text-xs">
+            <span className="flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              {listError}
+            </span>
+            <button
+              type="button"
+              onClick={() => void loadUsers(page, appliedSearch, roleFilter, statusFilter)}
+              className="px-2.5 py-1 rounded-lg bg-red-500/20 hover:bg-red-500/30 font-semibold shrink-0"
+            >
+              Thử lại
+            </button>
+          </div>
+        )}
 
-            {/* Actions */}
-            <div className="flex flex-wrap gap-2 pt-2 border-t border-slate-800">
-              {/* Toggle status */}
-              {searchResult.role !== "Admin" && (
-                <button
-                  disabled={processingId === searchResult.id}
-                  onClick={() => handleToggleStatus(searchResult)}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors disabled:opacity-50 ${
-                    searchResult.isActive
-                      ? "bg-red-500/10 text-red-400 hover:bg-red-500/20 border border-red-500/20"
-                      : "bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20 border border-emerald-500/20"
-                  }`}
-                >
-                  {processingId === searchResult.id ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : searchResult.isActive ? (
-                    <ShieldAlert className="w-3.5 h-3.5" />
-                  ) : (
-                    <UserCheck className="w-3.5 h-3.5" />
-                  )}
-                  {searchResult.isActive ? "Khóa tài khoản" : "Mở khóa"}
-                </button>
+        <div className="overflow-x-auto rounded-xl border border-slate-800">
+          <table className="w-full text-left border-collapse min-w-[780px]">
+            <thead>
+              <tr className="bg-slate-900/80 border-b border-slate-800 text-[11px] uppercase tracking-wider text-slate-400">
+                <th className="py-3 px-4 font-semibold">Người dùng</th>
+                <th className="py-3 px-4 font-semibold">Số điện thoại</th>
+                <th className="py-3 px-4 font-semibold">Vai trò</th>
+                <th className="py-3 px-4 font-semibold">Trạng thái</th>
+                <th className="py-3 px-4 font-semibold">Ngày đăng ký</th>
+                <th className="py-3 px-4 font-semibold text-right">Thao tác</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-800/80 text-xs">
+              {loadingList && users.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-10 text-center text-slate-400">
+                    <span className="inline-flex items-center gap-2">
+                      <Loader2 className="w-4 h-4 animate-spin text-emerald-400" />
+                      Đang tải danh sách người dùng...
+                    </span>
+                  </td>
+                </tr>
+              ) : users.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-10 text-center text-slate-500">
+                    Không tìm thấy tài khoản nào phù hợp.
+                  </td>
+                </tr>
+              ) : (
+                users.map((u) => {
+                  const isSelf = currentUser?.id === u.id;
+                  const isBusy = processingId === u.id;
+                  return (
+                    <tr key={u.id} className="hover:bg-slate-900/50 transition-colors">
+                      <td className="py-3 px-4">
+                        <p className="font-semibold text-white">
+                          {u.fullName}
+                          {isSelf && (
+                            <span className="ml-1.5 text-[10px] font-medium text-emerald-400">
+                              (Bạn)
+                            </span>
+                          )}
+                        </p>
+                        <p className="text-slate-400 mt-0.5">{u.email}</p>
+                        {u.mustChangePassword && (
+                          <p className="text-[10px] text-amber-400 mt-0.5">
+                            Chưa đổi mật khẩu tạm
+                          </p>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 text-slate-300 tabular-nums">
+                        {u.phoneNumber || "—"}
+                      </td>
+                      <td className="py-3 px-4">
+                        <span
+                          className={`inline-flex px-2.5 py-0.5 rounded-full text-[10px] font-bold whitespace-nowrap ${ROLE_BADGE[u.role]}`}
+                        >
+                          {ROLE_LABELS[u.role]}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4">
+                        <div className="flex flex-col gap-0.5">
+                          <span
+                            className={`font-semibold ${
+                              u.isActive ? "text-emerald-400" : "text-red-400"
+                            }`}
+                          >
+                            {u.isActive ? "Hoạt động" : "Bị khóa"}
+                          </span>
+                          {u.emailConfirmed !== undefined && (
+                            <span
+                              className={`text-[10px] ${
+                                u.emailConfirmed ? "text-slate-500" : "text-amber-400"
+                              }`}
+                            >
+                              {u.emailConfirmed ? "Email đã xác nhận" : "Chưa xác nhận email"}
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 text-slate-400 tabular-nums whitespace-nowrap">
+                        {u.createdAt ? formatDate(u.createdAt) : "—"}
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        {isSelf ? (
+                          <span className="text-[11px] text-slate-500">Tài khoản hiện tại</span>
+                        ) : (
+                          <div className="inline-flex flex-wrap justify-end gap-1.5">
+                            {u.role !== "Admin" && (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => void handleToggleStatus(u)}
+                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors disabled:opacity-50 ${
+                                  u.isActive
+                                    ? "bg-red-500/10 text-red-400 hover:bg-red-500/20 border border-red-500/20"
+                                    : "bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20 border border-emerald-500/20"
+                                }`}
+                              >
+                                {isBusy ? (
+                                  <Loader2 className="w-3 h-3 animate-spin" />
+                                ) : u.isActive ? (
+                                  <ShieldAlert className="w-3 h-3" />
+                                ) : (
+                                  <UserCheck className="w-3 h-3" />
+                                )}
+                                {u.isActive ? "Khóa" : "Mở khóa"}
+                              </button>
+                            )}
+                            {u.role !== "Admin" ? (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => void handleAssignRole(u, "PlatformAdmin")}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-red-500/10 text-red-400 hover:bg-red-500/20 border border-red-500/20 transition-colors disabled:opacity-50"
+                              >
+                                Gán Admin
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => void handleAssignRole(u, "Customer")}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-blue-500/10 text-blue-400 hover:bg-blue-500/20 border border-blue-500/20 transition-colors disabled:opacity-50"
+                              >
+                                Hạ Customer
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })
               )}
+            </tbody>
+          </table>
+        </div>
 
-              {/* Assign role */}
-              {searchResult.role !== "Admin" && (
-                <button
-                  disabled={processingId === searchResult.id}
-                  onClick={() => handleAssignRole(searchResult, "PlatformAdmin")}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-red-500/10 text-red-400 hover:bg-red-500/20 border border-red-500/20 transition-colors disabled:opacity-50"
-                >
-                  Gán quyền Admin
-                </button>
-              )}
-              {searchResult.role === "Admin" && (
-                <button
-                  disabled={processingId === searchResult.id}
-                  onClick={() => handleAssignRole(searchResult, "Customer")}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-500/10 text-blue-400 hover:bg-blue-500/20 border border-blue-500/20 transition-colors disabled:opacity-50"
-                >
-                  Hạ về Customer
-                </button>
-              )}
+        {/* Phân trang */}
+        {totalCount > 0 && (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-400">
+            <span>
+              Hiển thị <span className="text-slate-200 font-medium">{rangeStart}–{rangeEnd}</span>{" "}
+              trên tổng số <span className="text-slate-200 font-medium">{totalCount}</span> tài khoản
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={page <= 1 || loadingList}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 disabled:opacity-40 transition-colors"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+                Trước
+              </button>
+              <span className="px-2 tabular-nums">
+                Trang <span className="text-white font-semibold">{page}</span> / {totalPages}
+              </span>
+              <button
+                type="button"
+                disabled={page >= totalPages || loadingList}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 disabled:opacity-40 transition-colors"
+              >
+                Sau
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
             </div>
           </div>
         )}

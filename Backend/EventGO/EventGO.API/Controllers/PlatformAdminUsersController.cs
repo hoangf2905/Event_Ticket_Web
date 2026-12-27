@@ -20,6 +20,36 @@ public sealed class PlatformAdminUsersController : ControllerBase
         _accountAdministration = accountAdministration;
     }
 
+    /// <summary>
+    /// Danh sách toàn bộ tài khoản đã đăng ký (mới nhất lên đầu).
+    /// Body là mảng trang hiện tại; tổng số ở header X-Total-Count.
+    /// </summary>
+    [HttpGet("list")]
+    [ProducesResponseType(typeof(List<AdminUserResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest, "application/problem+json")]
+    public async Task<IActionResult> List(
+        [FromQuery] AdminUserListQuery query,
+        CancellationToken cancellationToken)
+    {
+        if (!string.IsNullOrWhiteSpace(query.Role)
+            && !SystemRoles.All.Any(role => string.Equals(
+                role,
+                query.Role.Trim(),
+                StringComparison.OrdinalIgnoreCase)))
+        {
+            return BadRequest(new
+            {
+                message = "Vai trò hệ thống không hợp lệ."
+            });
+        }
+
+        var (items, totalCount) = await _accountAdministration.ListUsersAsync(
+            query,
+            cancellationToken);
+        Response.Headers[EventsController.TotalCountHeader] = totalCount.ToString();
+        return Ok(items);
+    }
+
     [HttpGet]
     public async Task<IActionResult> FindByEmail(
         [FromQuery, Required, EmailAddress, StringLength(256)] string email,
