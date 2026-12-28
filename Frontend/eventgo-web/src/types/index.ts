@@ -293,6 +293,42 @@ export interface TicketTypeRequest {
   saleEndsAt: string;
 }
 
+// Admin & Organizer dashboard statistics (real database aggregates)
+export interface AdminDashboardStatsResponse {
+  totalTransactionAmount: number;
+  transactionAmountThisMonth: number;
+  currency: string;
+  paidOrdersCount: number;
+  totalUsers: number;
+  newUsersThisMonth: number;
+  activeUsers: number;
+  pendingEventsCount: number;
+  publishedEventsCount: number;
+  totalActiveTickets: number;
+  checkedInTickets: number;
+  checkInCount: number;
+  checkInAnomalyCount: number;
+  paymentGateConfigured: boolean;
+}
+
+export interface OrganizerDashboardStatsResponse {
+  totalEventsCount: number;
+  publishedEventsCount: number;
+  soldTicketsCount: number;
+  checkedInTicketsCount: number;
+  paidOrdersCount: number;
+  totalRevenue: number;
+  currency: string;
+}
+
+export interface HealthCheckResponse {
+  service: string;
+  status: string;
+  checks?: {
+    database?: string;
+  };
+}
+
 // Admin user
 export interface AdminUserResponse {
   id: string;

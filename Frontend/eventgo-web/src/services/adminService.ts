@@ -2,12 +2,15 @@ import { api, apiWithHeaders } from "./api";
 import { roleFromSystemRoles } from "../lib/roles";
 import type {
   AdminAuditLogItem,
+  AdminDashboardStatsResponse,
   HideEventResponse,
+  HealthCheckResponse,
   ManagedEventResponse,
   AdminUserResponse,
   CreateStaffAccountPayload,
   CreateStaffAccountResponse,
   EventCategoryResponse,
+  OrganizerDashboardStatsResponse,
 } from "../types";
 
 /** Server trả systemRoles; trang quản lý dùng vai hiển thị suy từ đó. */
@@ -33,6 +36,21 @@ export function getEventsForReview(
 ): Promise<ManagedEventResponse[]> {
   const query = status ? `?status=${encodeURIComponent(status)}` : "";
   return api<ManagedEventResponse[]>(`/platform-admin/events${query}`);
+}
+
+/** Số liệu tổng quan toàn hệ thống cho Admin Dashboard (dữ liệu thật từ CSDL) */
+export function getAdminDashboardStats(): Promise<AdminDashboardStatsResponse> {
+  return api<AdminDashboardStatsResponse>("/admin/dashboard");
+}
+
+/** Số liệu tổng quan cho kênh Ban tổ chức (dữ liệu thật từ CSDL, giới hạn theo tổ chức) */
+export function getOrganizerDashboardStats(): Promise<OrganizerDashboardStatsResponse> {
+  return api<OrganizerDashboardStatsResponse>("/organizer/dashboard");
+}
+
+/** Trạng thái Backend API & Database */
+export function getHealthStatus(): Promise<HealthCheckResponse> {
+  return api<HealthCheckResponse>("/health");
 }
 
 /** Số sự kiện đang chờ duyệt */

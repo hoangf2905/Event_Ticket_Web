@@ -1,8 +1,21 @@
-import { useState, useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { Plus, Users, Ticket, DollarSign, Calendar, Loader2 } from "lucide-react";
+import {
+  Plus,
+  Users,
+  Ticket,
+  DollarSign,
+  Calendar,
+  Loader2,
+  AlertCircle,
+  RefreshCw,
+} from "lucide-react";
 import { getMyEvents } from "../../services/eventService";
-import type { ManagedEventResponse } from "../../types";
+import { getOrganizerDashboardStats } from "../../services/adminService";
+import type {
+  ManagedEventResponse,
+  OrganizerDashboardStatsResponse,
+} from "../../types";
 
 function formatEventDate(startsAt: string): string {
   const d = new Date(startsAt);
@@ -45,56 +58,70 @@ function getStatusClass(status: string): string {
 
 export const OrganizerDashboardPage = () => {
   const [events, setEvents] = useState<ManagedEventResponse[]>([]);
+  const [statsData, setStatsData] = useState<OrganizerDashboardStatsResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    let cancelled = false;
-    getMyEvents()
-      .then((data) => {
-        if (!cancelled) setEvents(data);
-      })
-      .catch(() => {
-        // Dashboard: fail silently, show 0 stats
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
+  const loadDashboard = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    const [eventsRes, statsRes] = await Promise.allSettled([
+      getMyEvents(),
+      getOrganizerDashboardStats(),
+    ]);
+
+    if (eventsRes.status === "fulfilled") {
+      setEvents(eventsRes.value);
+    } else {
+      setError(
+        (eventsRes.reason as { message?: string })?.message ??
+          "Không thể tải danh sách sự kiện.",
+      );
+    }
+
+    if (statsRes.status === "fulfilled") {
+      setStatsData(statsRes.value);
+    } else if (eventsRes.status === "fulfilled") {
+      setError(
+        (statsRes.reason as { message?: string })?.message ??
+          "Không thể tải số liệu thống kê.",
+      );
+    }
+
+    setLoading(false);
   }, []);
 
-  const publishedEvents = events.filter((e) => e.status === "Published");
-  const totalTickets = publishedEvents.reduce(
-    (sum, ev) =>
-      sum +
-      ev.ticketTypes.reduce((s, t) => s + (t.totalQuantity - t.availableQuantity), 0),
-    0,
-  );
+  useEffect(() => {
+    void loadDashboard();
+  }, [loadDashboard]);
 
   const stats = [
     {
       label: "Sự kiện đang mở",
-      value: loading ? "…" : `${publishedEvents.length} sự kiện`,
-      change: "Hoạt động",
+      value: statsData ? `${statsData.publishedEventsCount} sự kiện` : "—",
+      change: "Đang mở bán",
       icon: Calendar,
     },
     {
       label: "Vé đã bán",
-      value: loading ? "…" : `${totalTickets.toLocaleString("vi-VN")} vé`,
-      change: "Toàn thời gian",
+      value: statsData ? `${statsData.soldTicketsCount.toLocaleString("vi-VN")} vé` : "—",
+      change: statsData
+        ? `${statsData.checkedInTicketsCount.toLocaleString("vi-VN")} vé đã check-in`
+        : "Chưa có dữ liệu",
       icon: Ticket,
     },
     {
       label: "Tổng sự kiện",
-      value: loading ? "…" : `${events.length} sự kiện`,
+      value: statsData ? `${statsData.totalEventsCount} sự kiện` : "—",
       change: "Bao gồm bản nháp",
       icon: Users,
     },
     {
-      label: "Doanh thu ước tính",
-      value: "—",
-      change: "Tính năng sắp ra mắt",
+      label: "Doanh thu thực tế",
+      value: statsData ? `${statsData.totalRevenue.toLocaleString("vi-VN")}đ` : "—",
+      change: statsData
+        ? `${statsData.paidOrdersCount.toLocaleString("vi-VN")} đơn đã thanh toán`
+        : "Chưa có dữ liệu",
       icon: DollarSign,
     },
   ];
@@ -111,7 +138,16 @@ export const OrganizerDashboardPage = () => {
             Tổng quan hiệu suất bán vé và quản lý các sự kiện của bạn
           </p>
         </div>
-        <div className="flex gap-3">
+        <div className="flex flex-wrap gap-3">
+          <button
+            type="button"
+            onClick={() => void loadDashboard()}
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium transition-colors disabled:opacity-50"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+            <span>Làm mới</span>
+          </button>
           <Link
             to="/organizer/events"
             className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20 text-xs font-semibold transition-colors"
@@ -128,6 +164,13 @@ export const OrganizerDashboardPage = () => {
         </div>
       </div>
 
+      {error && (
+        <div role="alert" className="flex items-center gap-2 p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-400">
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <span>{error}</span>
+        </div>
+      )}
+
       {/* Stats Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {stats.map((s) => {
@@ -143,7 +186,7 @@ export const OrganizerDashboardPage = () => {
                   <Icon className="w-4 h-4" />
                 </div>
               </div>
-              <div className="text-xl font-bold text-white">
+              <div className="text-xl font-bold text-white tabular-nums">
                 {loading ? (
                   <Loader2 className="w-4 h-4 animate-spin text-emerald-400" />
                 ) : (
