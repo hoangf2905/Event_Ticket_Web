@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   Shield,
@@ -9,12 +9,18 @@ import {
   Loader2,
   AlertCircle,
   ArrowRight,
+  RefreshCw,
 } from "lucide-react";
 import {
-  getPendingEventCount,
+  getAdminDashboardStats,
   getEventsForReview,
+  getHealthStatus,
 } from "../../services/adminService";
-import type { ManagedEventResponse } from "../../types";
+import type {
+  AdminDashboardStatsResponse,
+  HealthCheckResponse,
+  ManagedEventResponse,
+} from "../../types";
 
 function formatShortDate(dateStr: string): string {
   const d = new Date(dateStr);
@@ -24,100 +30,192 @@ function formatShortDate(dateStr: string): string {
   return `${day}.${month}.${year}`;
 }
 
+function formatVnd(amount: number): string {
+  return `${amount.toLocaleString("vi-VN")}đ`;
+}
+
 export const AdminDashboardPage = () => {
-  const [pendingCount, setPendingCount] = useState<number | null>(null);
-  const [pendingEvents, setPendingEvents] = useState<ManagedEventResponse[]>(
-    [],
-  );
+  const [stats, setStats] = useState<AdminDashboardStatsResponse | null>(null);
+  const [health, setHealth] = useState<HealthCheckResponse | null>(null);
+  const [healthFailed, setHealthFailed] = useState(false);
+  const [pendingEvents, setPendingEvents] = useState<ManagedEventResponse[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    let cancelled = false;
+  const loadDashboard = useCallback(async () => {
     setLoading(true);
     setError(null);
+    setHealthFailed(false);
 
-    Promise.all([
-      getPendingEventCount(),
+    const [statsResult, eventsResult, healthResult] = await Promise.allSettled([
+      getAdminDashboardStats(),
       getEventsForReview("PendingApproval"),
-    ])
-      .then(([countRes, eventsRes]) => {
-        if (cancelled) return;
-        setPendingCount(countRes.count);
-        const latest = [...eventsRes].sort(
-          (a, b) =>
-            new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
-        );
-        setPendingEvents(latest.slice(0, 5));
-      })
-      .catch((err: unknown) => {
-        if (cancelled) return;
-        setError(
-          (err as { message?: string })?.message ??
-            "Không thể tải dữ liệu sự kiện chờ duyệt.",
-        );
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
+      getHealthStatus(),
+    ]);
 
-    return () => {
-      cancelled = true;
-    };
+    if (statsResult.status === "fulfilled") {
+      setStats(statsResult.value);
+    } else {
+      setError(
+        (statsResult.reason as { message?: string })?.message ??
+          "Không thể tải số liệu tổng quan từ cơ sở dữ liệu.",
+      );
+    }
+
+    if (eventsResult.status === "fulfilled") {
+      const latest = [...eventsResult.value].sort(
+        (a, b) =>
+          new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+      );
+      setPendingEvents(latest.slice(0, 5));
+    } else if (statsResult.status === "fulfilled") {
+      setError(
+        (eventsResult.reason as { message?: string })?.message ??
+          "Không thể tải dữ liệu sự kiện chờ duyệt.",
+      );
+    }
+
+    if (healthResult.status === "fulfilled") {
+      setHealth(healthResult.value);
+    } else {
+      setHealth(null);
+      setHealthFailed(true);
+    }
+
+    setLoading(false);
   }, []);
 
-  const pendingStatValue = loading
-    ? null
-    : pendingCount !== null
-      ? `${pendingCount} sự kiện`
-      : "—";
+  useEffect(() => {
+    void loadDashboard();
+  }, [loadDashboard]);
 
-  const pendingStatChange = loading
-    ? "Đang cập nhật…"
-    : pendingCount === 0
-      ? "Không có sự kiện chờ"
-      : "Cần xử lý";
+  const checkInRateValue =
+    loading
+      ? null
+      : !stats
+        ? "—"
+        : stats.totalActiveTickets === 0
+          ? "—"
+          : `${((stats.checkedInTickets / stats.totalActiveTickets) * 100).toFixed(1)}%`;
+
+  const checkInRateChange =
+    loading
+      ? "Đang cập nhật…"
+      : !stats
+        ? "Chưa có dữ liệu"
+        : stats.totalActiveTickets === 0
+          ? "Chưa có vé phát hành"
+          : `${stats.checkedInTickets.toLocaleString("vi-VN")}/${stats.totalActiveTickets.toLocaleString("vi-VN")} vé đã soát`;
 
   const systemStats = [
     {
-      label: "Tổng giao dịch toàn sàn",
-      value: "1.890.000.000đ",
-      change: "+24.5%",
+      label: "Tổng giao dịch đã thanh toán",
+      value: loading ? null : stats ? formatVnd(stats.totalTransactionAmount) : "—",
+      change: loading
+        ? "Đang cập nhật…"
+        : stats
+          ? `${stats.paidOrdersCount.toLocaleString("vi-VN")} đơn · ${formatVnd(stats.transactionAmountThisMonth)} tháng này`
+          : "Chưa có dữ liệu",
       icon: DollarSign,
+      to: "/admin/transactions",
+      actionLabel: "Xem đơn hàng",
     },
     {
       label: "Tổng số User",
-      value: "24.510",
-      change: "+1.200 tháng này",
+      value: loading ? null : stats ? stats.totalUsers.toLocaleString("vi-VN") : "—",
+      change: loading
+        ? "Đang cập nhật…"
+        : stats
+          ? `${stats.activeUsers.toLocaleString("vi-VN")} hoạt động · +${stats.newUsersThisMonth.toLocaleString("vi-VN")} tháng này`
+          : "Chưa có dữ liệu",
       icon: Users,
+      to: "/admin/users",
+      actionLabel: "Quản lý",
     },
     {
       label: "Sự kiện chờ phê duyệt",
-      value: pendingStatValue,
-      change: pendingStatChange,
+      value: loading ? null : stats ? `${stats.pendingEventsCount} sự kiện` : "—",
+      change: loading
+        ? "Đang cập nhật…"
+        : !stats
+          ? "Chưa có dữ liệu"
+          : stats.pendingEventsCount === 0
+            ? `Không có sự kiện chờ · ${stats.publishedEventsCount} đang mở`
+            : `${stats.publishedEventsCount} đang mở bán`,
       icon: CalendarCheck,
       to: "/admin/events",
+      actionLabel: "Kiểm duyệt",
     },
     {
-      label: "Tỷ lệ check-in thành công",
-      value: "99.4%",
-      change: "+0.2%",
+      label: "Tỷ lệ check-in",
+      value: checkInRateValue,
+      change:
+        !loading && stats && stats.checkInAnomalyCount > 0
+          ? `${checkInRateChange} · ${stats.checkInAnomalyCount} cảnh báo`
+          : checkInRateChange,
       icon: TrendingUp,
     },
   ];
 
+  const dbStatusText = loading
+    ? "Đang kiểm tra…"
+    : health?.checks?.database === "Healthy"
+      ? "Kết nối tốt"
+      : healthFailed || health?.checks?.database
+        ? "Mất kết nối"
+        : "Không rõ";
+
+  const dbStatusClass =
+    loading
+      ? "text-slate-400"
+      : health?.checks?.database === "Healthy"
+        ? "text-emerald-400"
+        : "text-red-400";
+
+  const apiStatusText = loading
+    ? "Đang kiểm tra…"
+    : health?.status === "Healthy"
+      ? "Đang hoạt động"
+      : healthFailed
+        ? "Không phản hồi"
+        : health?.status ?? "Không rõ";
+
+  const apiStatusClass =
+    loading
+      ? "text-slate-400"
+      : health?.status === "Healthy"
+        ? "text-emerald-400"
+        : "text-red-400";
+
   return (
     <div className="space-y-8">
-      <div>
-        <h1 className="text-2xl font-bold text-white flex items-center gap-2">
-          <Shield className="w-6 h-6 text-red-400" />
-          Bảng điều khiển Quản trị viên (Admin)
-        </h1>
-        <p className="text-xs text-slate-400 mt-1">
-          Giám sát hoạt động toàn sàn, kiểm duyệt sự kiện và bảo đảm an toàn hệ
-          thống
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-white flex items-center gap-2">
+            <Shield className="w-6 h-6 text-red-400" />
+            Bảng điều khiển Quản trị viên (Admin)
+          </h1>
+          <p className="text-xs text-slate-400 mt-1">
+            Số liệu thời gian thực từ cơ sở dữ liệu toàn hệ thống
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => void loadDashboard()}
+          disabled={loading}
+          className="self-start sm:self-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors disabled:opacity-50"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+          Làm mới
+        </button>
       </div>
+
+      {error && (
+        <div role="alert" className="flex items-center gap-2 p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-400">
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <span>{error}</span>
+        </div>
+      )}
 
       {/* Stats */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -131,18 +229,18 @@ export const AdminDashboardPage = () => {
                   <Icon className="w-4 h-4" />
                 </div>
               </div>
-              <div className="text-xl font-bold text-white">
+              <div className="text-xl font-bold text-white tabular-nums">
                 {item.value === null ? (
                   <Loader2 className="w-4 h-4 animate-spin text-red-400" />
                 ) : (
                   item.value
                 )}
               </div>
-              <div className="text-[11px] text-slate-400 flex items-center justify-between">
-                <span>{item.change}</span>
+              <div className="text-[11px] text-slate-400 flex items-center justify-between gap-2">
+                <span className="truncate">{item.change}</span>
                 {item.to && (
-                  <span className="text-red-400 inline-flex items-center gap-1 font-medium">
-                    Kiểm duyệt <ArrowRight className="w-3 h-3" />
+                  <span className="text-red-400 inline-flex items-center gap-1 font-medium shrink-0">
+                    {item.actionLabel} <ArrowRight className="w-3 h-3" />
                   </span>
                 )}
               </div>
@@ -180,11 +278,6 @@ export const AdminDashboardPage = () => {
               <Loader2 className="w-5 h-5 animate-spin text-red-400" />
               <span className="text-xs">Đang tải danh sách chờ duyệt…</span>
             </div>
-          ) : error ? (
-            <div className="flex items-center gap-2 p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-400">
-              <AlertCircle className="w-4 h-4 shrink-0" />
-              <span>{error}</span>
-            </div>
           ) : pendingEvents.length === 0 ? (
             <div className="py-8 text-center text-xs text-slate-500">
               Hiện không có sự kiện nào đang chờ phê duyệt.
@@ -220,20 +313,32 @@ export const AdminDashboardPage = () => {
           <div className="space-y-3 text-xs text-slate-300">
             <div className="flex justify-between items-center py-2 border-b border-slate-800/80">
               <span className="text-slate-400">Database (SQL Server):</span>
-              <span className="text-emerald-400 font-semibold">
-                Kết nối tốt (1433)
+              <span className={`font-semibold ${dbStatusClass}`}>
+                {dbStatusText}
               </span>
             </div>
             <div className="flex justify-between items-center py-2 border-b border-slate-800/80">
               <span className="text-slate-400">Backend API:</span>
-              <span className="text-emerald-400 font-semibold">
-                Đang hoạt động (5248)
+              <span className={`font-semibold ${apiStatusClass}`}>
+                {apiStatusText}
               </span>
             </div>
             <div className="flex justify-between items-center py-2">
-              <span className="text-slate-400">Cổng thanh toán:</span>
-              <span className="text-emerald-400 font-semibold">
-                VNPAY, MoMo sẵn sàng
+              <span className="text-slate-400">Cổng thanh toán (PaymentGate):</span>
+              <span
+                className={`font-semibold ${
+                  loading
+                    ? "text-slate-400"
+                    : stats?.paymentGateConfigured
+                      ? "text-emerald-400"
+                      : "text-amber-400"
+                }`}
+              >
+                {loading
+                  ? "Đang kiểm tra…"
+                  : stats?.paymentGateConfigured
+                    ? "Đã cấu hình"
+                    : "Chưa cấu hình"}
               </span>
             </div>
           </div>
