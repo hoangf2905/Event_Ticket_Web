@@ -3,6 +3,8 @@ import { roleFromSystemRoles } from "../lib/roles";
 import type {
   AdminAuditLogItem,
   AdminDashboardStatsResponse,
+  AdminOrderDetailResponse,
+  AdminOrderSummaryResponse,
   HideEventResponse,
   HealthCheckResponse,
   ManagedEventResponse,
@@ -36,6 +38,46 @@ export function getEventsForReview(
 ): Promise<ManagedEventResponse[]> {
   const query = status ? `?status=${encodeURIComponent(status)}` : "";
   return api<ManagedEventResponse[]>(`/platform-admin/events${query}`);
+}
+
+export interface AdminOrderQueryParams {
+  orderCode?: string;
+  email?: string;
+  eventId?: string;
+  eventTitle?: string;
+  status?: string;
+  from?: string;
+  to?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+/** Tra cứu đơn hàng & giao dịch toàn sàn cho Admin (GET /api/admin/orders, FR61) */
+export async function getAdminOrders(
+  params: AdminOrderQueryParams = {},
+): Promise<{ items: AdminOrderSummaryResponse[]; totalCount: number }> {
+  const qs = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null && String(value).trim() !== "") {
+      qs.set(key, String(value).trim());
+    }
+  }
+  const query = qs.toString();
+  const { data, headers } = await apiWithHeaders<AdminOrderSummaryResponse[]>(
+    `/admin/orders${query ? `?${query}` : ""}`,
+  );
+  const total = Number.parseInt(headers.get("X-Total-Count") ?? "", 10);
+  return {
+    items: data,
+    totalCount: Number.isFinite(total) && total >= 0 ? total : data.length,
+  };
+}
+
+/** Chi tiết đơn hàng, thanh toán, vé và lịch sử trạng thái cho Admin */
+export function getAdminOrderDetail(
+  orderId: string,
+): Promise<AdminOrderDetailResponse> {
+  return api<AdminOrderDetailResponse>(`/admin/orders/${orderId}`);
 }
 
 /** Số liệu tổng quan toàn hệ thống cho Admin Dashboard (dữ liệu thật từ CSDL) */

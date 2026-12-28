@@ -329,6 +329,100 @@ export interface HealthCheckResponse {
   };
 }
 
+// Admin order lookup (GET /api/admin/orders, FR61)
+export type AdminOrderStatus =
+  | "PendingPayment"
+  | "Paid"
+  | "Cancelled"
+  | "Expired"
+  | "Refunded";
+
+export interface AdminOrderSummaryResponse {
+  id: string;
+  orderCode: string;
+  userId: string;
+  customerName: string;
+  customerEmail: string;
+  eventId: string;
+  eventTitle: string;
+  status: AdminOrderStatus | string;
+  totalAmount: number;
+  currency: string;
+  ticketCount: number;
+  latestPaymentProvider: string | null;
+  latestPaymentStatus: string | null;
+  createdAt: string;
+  expiresAt: string;
+  paidAt: string | null;
+}
+
+export interface AdminOrderEventResponse {
+  id: string;
+  title: string;
+  startsAt: string;
+  venueName: string;
+  city: string;
+  organizationId: string;
+  organizationName: string;
+}
+
+export interface AdminOrderItemResponse {
+  id: string;
+  ticketTypeId: string;
+  ticketTypeName: string;
+  unitPriceSnapshot: number;
+  quantity: number;
+}
+
+export interface AdminOrderPaymentResponse {
+  id: string;
+  provider: string;
+  paymentReference: string;
+  providerTransactionId: string | null;
+  amount: number;
+  currency: string;
+  status: string;
+  createdAt: string;
+  paidAt: string | null;
+  failureReason: string | null;
+}
+
+export interface AdminOrderTicketResponse {
+  id: string;
+  ticketCode: string;
+  ticketTypeName: string;
+  status: string;
+  issuedAt: string;
+  usedAt: string | null;
+}
+
+export interface AdminOrderStatusChangeResponse {
+  fromStatus: string | null;
+  toStatus: string;
+  changedAt: string;
+}
+
+export interface AdminOrderDetailResponse {
+  id: string;
+  orderCode: string;
+  userId: string;
+  accountEmail: string | null;
+  customerName: string;
+  customerEmail: string;
+  customerPhone: string;
+  status: AdminOrderStatus | string;
+  totalAmount: number;
+  currency: string;
+  createdAt: string;
+  expiresAt: string;
+  paidAt: string | null;
+  event: AdminOrderEventResponse;
+  items: AdminOrderItemResponse[];
+  payments: AdminOrderPaymentResponse[];
+  tickets: AdminOrderTicketResponse[];
+  statusHistory: AdminOrderStatusChangeResponse[];
+}
+
 // Admin user
 export interface AdminUserResponse {
   id: string;
