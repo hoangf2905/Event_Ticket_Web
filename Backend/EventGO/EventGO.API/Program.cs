@@ -223,7 +223,8 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseWhen(
-    context => !context.Request.Path.StartsWithSegments("/api/payments/callback"),
+    context => !context.Request.Path.StartsWithSegments("/api/payments/callback")
+        && !context.Request.Path.StartsWithSegments("/api/payments/webhooks"),
     branch => branch.UseHttpsRedirection());
 
 app.UseRouting();
