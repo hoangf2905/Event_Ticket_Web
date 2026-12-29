@@ -313,6 +313,10 @@ public static class DependencyInjection
             return new HttpPaymentGatewayClient(httpClient, opts);
         });
         services.AddScoped<IPaymentService, PaymentService>();
+        services
+            .AddOptions<SePayOptions>()
+            .Bind(configuration.GetSection(SePayOptions.SectionName));
+        services.AddScoped<ISePayWebhookService, SePayWebhookService>();
         services.AddSingleton(TimeProvider.System);
 
         services

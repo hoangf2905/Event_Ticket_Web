@@ -13,10 +13,14 @@ namespace EventGO.API.Controllers;
 public sealed class PaymentsController : ControllerBase
 {
     private readonly IPaymentService _paymentService;
+    private readonly ISePayWebhookService _sePayWebhookService;
 
-    public PaymentsController(IPaymentService paymentService)
+    public PaymentsController(
+        IPaymentService paymentService,
+        ISePayWebhookService sePayWebhookService)
     {
         _paymentService = paymentService;
+        _sePayWebhookService = sePayWebhookService;
     }
 
     /// <summary>
@@ -87,6 +91,27 @@ public sealed class PaymentsController : ControllerBase
         return result.Error == PaymentOperationError.None
             ? Ok(result.Data)
             : MapError(result);
+    }
+
+    /// <summary>
+    /// Webhook tiền vào từ SePay (MB Bank, xác thực header Authorization: Apikey &lt;API_KEY&gt;).
+    /// </summary>
+    [AllowAnonymous]
+    [HttpPost("webhooks/sepay")]
+    [ProducesResponseType(typeof(SePayWebhookResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(SePayWebhookResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(SePayWebhookResponse), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(SePayWebhookResponse), StatusCodes.Status503ServiceUnavailable)]
+    public async Task<IActionResult> SePayWebhook(
+        [FromBody] SePayWebhookRequest payload,
+        [FromHeader(Name = "Authorization")] string? authorization,
+        CancellationToken cancellationToken)
+    {
+        var result = await _sePayWebhookService.HandleWebhookAsync(
+            payload,
+            authorization,
+            cancellationToken);
+        return StatusCode(result.StatusCode, result.Body);
     }
 
     /// <summary>
